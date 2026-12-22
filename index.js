@@ -344,6 +344,13 @@ app.get("/api/doctors", async (req, res) => {
   });
 });
 
+/** One doctor's full profile */
+app.get("/api/doctors/:id", async (req, res) => {
+  const doctor = await Doctor.findOne({ _id: req.params.id, status: "active" }).select("-status").lean();
+  if (!doctor) throw new ApiError(404, "Doctor not found");
+  sendResponse(res, { message: "Doctor", data: hidePastTime(doctor) });
+});
+
 // ==================== 6. Errors ====================
 
 // Runs when no route above matched the address
