@@ -53,6 +53,8 @@ async function connectDatabase() {
   await mongoose.connect(MONGODB_URI, { serverSelectionTimeoutMS: 10_000 });
   console.log(`MongoDB connected to "${mongoose.connection.name}"`);
 
+  await Doctor.createIndexes();
+
   mongoose.connection.on("disconnected", () => console.warn("MongoDB disconnected"));
   mongoose.connection.on("reconnected", () => console.log("MongoDB reconnected"));
 }
@@ -73,6 +75,56 @@ const User = mongoose.model(
     { collection: "user", versionKey: false, autoIndex: false, autoCreate: false },
   ),
 );
+
+const Department = mongoose.model(
+  "Department",
+  new mongoose.Schema(
+    {
+      name: { type: String, required: true },
+      slug: { type: String, required: true },
+      description: { type: String, required: true },
+      icon: { type: String, required: true }, // Lucide icon name, e.g. "HeartPulse"
+      commonConditions: [String],
+    },
+    { versionKey: false, autoIndex: false, autoCreate: false },
+  ),
+);
+
+const visitModes = ["in-person", "online"];
+
+const doctorSchema = new mongoose.Schema(
+  {
+    name: { type: String, required: true },
+    image: { type: String, required: true },
+    specialization: { type: String, required: true },
+    // Copied from the department, so a search needs only this collection
+    department: {
+      name: { type: String, required: true },
+      slug: { type: String, required: true },
+    },
+    clinic: { name: { type: String, required: true } },
+    city: { type: String, required: true },
+    qualifications: [String],
+    experienceYears: { type: Number, required: true, min: 0 },
+    consultationFee: { type: Number, required: true, min: 0 }, // in BDT
+    avgRating: { type: Number, default: 0, min: 0, max: 5 },
+    reviewCount: { type: Number, default: 0, min: 0 },
+    isVerifiedBadge: { type: Boolean, default: false },
+    modes: [{ type: String, enum: visitModes }],
+    nextAvailable: Date, // the earliest open time
+    bio: String,
+    languages: [String],
+    expertise: [String],
+    // Only "active" doctors are shown to visitors
+    status: { type: String, enum: ["pending", "active", "suspended"], default: "pending" },
+  },
+  { versionKey: false, autoIndex: false, autoCreate: false },
+);
+// These keep the common filters fast when there are many doctors
+doctorSchema.index({ status: 1, "department.slug": 1, consultationFee: 1 });
+doctorSchema.index({ status: 1, city: 1 });
+
+const Doctor = mongoose.model("Doctor", doctorSchema);
 
 // ==================== 3. Helpers ====================
 
