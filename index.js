@@ -351,6 +351,37 @@ app.get("/api/doctors/:id", async (req, res) => {
   sendResponse(res, { message: "Doctor", data: hidePastTime(doctor) });
 });
 
+// ---------- Departments ----------
+
+/** Every department, with its number of doctors, lowest fee and cities */
+app.get("/api/departments", async (_req, res) => {
+  const [departments, totals] = await Promise.all([
+    Department.find().sort({ _id: 1 }).lean(),
+    Doctor.aggregate([
+      { $match: { status: "active" } },
+      {
+        $group: {
+          _id: "$department.slug",
+          doctorCount: { $sum: 1 },
+          lowestFee: { $min: "$consultationFee" },
+          cities: { $addToSet: "$city" },
+        },
+      },
+    ]),
+  ]);
+
+  const data = departments.map((department) => {
+    const found = totals.find((total) => total._id === department.slug);
+    return {
+      ...department,
+      doctorCount: found?.doctorCount ?? 0,
+      lowestFee: found?.lowestFee ?? null,
+      cities: found?.cities.sort() ?? [],
+    };
+  });
+  sendResponse(res, { message: "Departments", data });
+});
+
 // ==================== 6. Errors ====================
 
 // Runs when no route above matched the address
