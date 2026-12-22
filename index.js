@@ -145,6 +145,14 @@ function sendResponse(res, { status = 200, message, data, meta }) {
   res.status(status).json({ success: true, message, data, meta });
 }
 
+/**
+ * Finds the text anywhere in a field, ignoring capital letters. Symbols such as "." and "("
+ * lose their special meaning, so a visitor's search text can't break or slow down the search.
+ */
+function containsText(text) {
+  return new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+}
+
 /** Leaves out filters with nothing in them, like the city in ?city=&page=2 */
 function withoutEmpty(query) {
   return Object.fromEntries(Object.entries(query).filter(([, value]) => value !== ""));
@@ -256,15 +264,38 @@ app.get("/api/users/me", requireAuth, async (req, res) => {
 
 // ---------- Doctors ----------
 
-const doctorQuerySchema = z.object({
-  page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(50).default(6),
-});
+const doctorQuerySchema = z
+  .object({
+    department: z.string().max(60).optional(), // slug, e.g. "cardiology"
+    city: z.string().trim().max(40).optional(),
+    mode: z.enum(visitModes).optional(),
+    minFee: z.coerce.number().min(0).optional(),
+    maxFee: z.coerce.number().min(0).optional(),
+    minRating: z.coerce.number().min(0).max(5).optional(),
+    page: z.coerce.number().int().min(1).default(1),
+    limit: z.coerce.number().int().min(1).max(50).default(6),
+  })
+  .refine(({ minFee, maxFee }) => minFee === undefined || maxFee === undefined || minFee <= maxFee, {
+    path: ["maxFee"],
+    message: "The highest fee must not be below the lowest fee",
+  });
 
-/** One page of doctors, best rated first: /api/doctors?page=2&limit=6 */
+/**
+ * One page of doctors, best rated first, with filters:
+ *   /api/doctors?department=cardiology&city=Dhaka&minFee=500&maxFee=1500&page=2
+ * A doctor must match every filter that is given.
+ */
 app.get("/api/doctors", async (req, res) => {
   const query = doctorQuerySchema.parse(withoutEmpty(req.query));
+
   const filter = { status: "active" };
+  if (query.department) filter["department.slug"] = query.department;
+  if (query.city) filter.city = new RegExp(`^${containsText(query.city).source}$`, "i");
+  if (query.mode) filter.modes = query.mode;
+  if (query.minRating) filter.avgRating = { $gte: query.minRating };
+  if (query.minFee !== undefined || query.maxFee !== undefined) {
+    filter.consultationFee = { $gte: query.minFee ?? 0, $lte: query.maxFee ?? Infinity };
+  }
 
   const { limit } = query;
   const findPage = (page) =>
@@ -286,7 +317,7 @@ app.get("/api/doctors", async (req, res) => {
   const doctors = page === query.page ? found : await findPage(page);
 
   sendResponse(res, {
-    message: "Doctors",
+    message: total === 0 ? "No doctors match these filters" : "Doctors",
     data: doctors.map(hidePastTime),
     meta: { page, limit, total, totalPages },
   });
