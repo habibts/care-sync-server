@@ -83,7 +83,7 @@ The checks are `requireAuth` and `requireRole` in `index.js`.
 | Method | Address | Who | What it does |
 |---|---|---|---|
 | GET | `/api/health` | Everyone | Shows whether the server and database are working |
-| GET | `/api/doctors` | Everyone | Doctors, with search, filters and pages |
+| GET | `/api/doctors` | Everyone | Doctors, with search, filters, sorting and pages |
 | GET | `/api/users/me` | Logged in | The person's own account |
 | | `/api/appointments/*` | Logged in | Routes come in the booking step |
 | | `/api/slots/*` | Doctor (`operator`) | Routes come in the slot step |
@@ -101,6 +101,7 @@ Use any of them together. A doctor must match all of them.
 | `mode` | `online` | `online` or `in-person` |
 | `minFee`, `maxFee` | `500`, `1500` | Fee in BDT |
 | `minRating` | `4.5` | Rating from 0 to 5 |
+| `sort` | `fee-asc` | `recommended`, `rating`, `fee-asc`, `fee-desc`, `experience` or `available` |
 | `page`, `limit` | `2`, `6` | Page number and doctors per page (at most 50) |
 
-Example: `/api/doctors?department=cardiology&minFee=1000&maxFee=1500&page=1`
+Example: `/api/doctors?department=cardiology&minFee=1000&maxFee=1500&sort=rating&page=1`

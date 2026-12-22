@@ -264,6 +264,16 @@ app.get("/api/users/me", requireAuth, async (req, res) => {
 
 // ---------- Doctors ----------
 
+// _id comes last in each, so doctors with equal values keep the same order on every page
+const doctorSorts = {
+  recommended: { isVerifiedBadge: -1, avgRating: -1, reviewCount: -1, _id: 1 },
+  rating: { avgRating: -1, reviewCount: -1, _id: 1 },
+  "fee-asc": { consultationFee: 1, _id: 1 },
+  "fee-desc": { consultationFee: -1, _id: 1 },
+  experience: { experienceYears: -1, _id: 1 },
+  available: { hasOpenTime: -1, nextAvailable: 1, _id: 1 },
+};
+
 const doctorQuerySchema = z
   .object({
     search: z.string().trim().max(80).optional(),
@@ -273,6 +283,7 @@ const doctorQuerySchema = z
     minFee: z.coerce.number().min(0).optional(),
     maxFee: z.coerce.number().min(0).optional(),
     minRating: z.coerce.number().min(0).max(5).optional(),
+    sort: z.enum(Object.keys(doctorSorts)).default("recommended"),
     page: z.coerce.number().int().min(1).default(1),
     limit: z.coerce.number().int().min(1).max(50).default(6),
   })
@@ -282,8 +293,8 @@ const doctorQuerySchema = z
   });
 
 /**
- * One page of doctors, best rated first, with search and filters:
- *   /api/doctors?search=heart&city=Dhaka&minFee=500&maxFee=1500&page=2
+ * Search, filter, sort and pages, all in one request:
+ *   /api/doctors?department=cardiology&city=Dhaka&minFee=500&maxFee=1500&sort=rating&page=2
  * A doctor must match every filter that is given.
  */
 app.get("/api/doctors", async (req, res) => {
@@ -311,12 +322,12 @@ app.get("/api/doctors", async (req, res) => {
   const findPage = (page) =>
     Doctor.aggregate()
       .match(filter)
-      // _id comes last, so doctors with equal values keep the same order on every page
-      .sort({ isVerifiedBadge: -1, avgRating: -1, reviewCount: -1, _id: 1 })
+      .addFields({ hasOpenTime: { $gt: ["$nextAvailable", new Date()] } })
+      .sort(doctorSorts[query.sort])
       .skip((page - 1) * limit)
       .limit(limit)
       // The long texts are only needed on the doctor's own page
-      .project({ status: 0, bio: 0, languages: 0, expertise: 0 })
+      .project({ hasOpenTime: 0, status: 0, bio: 0, languages: 0, expertise: 0 })
       .exec();
 
   // Both questions go to the database at the same time, which halves the waiting
