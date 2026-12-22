@@ -12,6 +12,7 @@
     "dev": "nodemon index.js",
     "nodemon": "nodemon index.js",
     "start": "node index.js",
+    "seed": "node index.js --seed",
     "lint": "eslint ."
   },
   "nodemonConfig": {

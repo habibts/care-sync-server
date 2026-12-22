@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import cors from "cors";
 import express from "express";
 import helmet from "helmet";
@@ -298,6 +298,43 @@ try {
   console.error("Could not connect to MongoDB:", error.message);
   console.error("Check MONGODB_URI in .env, and that Atlas > Network Access allows your IP address.");
   process.exit(1);
+}
+
+// "npm run seed" fills an empty database with starter departments and doctors, then stops.
+// It never changes what is already there, except the open times of the starter doctors.
+if (process.argv.includes("--seed")) {
+  if (!MONGODB_URI) {
+    console.error("Add MONGODB_URI to .env first.");
+    process.exit(1);
+  }
+  const starter = JSON.parse(readFileSync(new URL("starter-data.json", import.meta.url), "utf8"));
+
+  /** e.g. { days: 1, time: "16:30" } is tomorrow at 4:30 PM in Bangladesh */
+  const toDate = ({ days, time }) => {
+    const day = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+    return new Date(`${day.toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" })}T${time}:00+06:00`);
+  };
+
+  const departments = await Department.bulkWrite(
+    starter.departments.map(({ _id, ...department }) => ({
+      updateOne: { filter: { _id }, update: { $setOnInsert: department }, upsert: true },
+    })),
+  );
+  const doctors = await Doctor.bulkWrite(
+    starter.doctors.map(({ _id, opensIn, ...doctor }) => ({
+      updateOne: {
+        filter: { _id },
+        update: {
+          $setOnInsert: { ...doctor, status: "active" },
+          $set: { nextAvailable: toDate(opensIn) },
+        },
+        upsert: true,
+      },
+    })),
+  );
+  console.log(`Added ${departments.upsertedCount} departments and ${doctors.upsertedCount} doctors.`);
+  await mongoose.disconnect();
+  process.exit(0);
 }
 
 const server = app.listen(PORT, (error) => {

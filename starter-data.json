@@ -1,0 +1,666 @@
+{
+  "departments": [
+    {
+      "_id": "65de00000000000000000001",
+      "name": "Cardiology",
+      "slug": "cardiology",
+      "description": "Heart rhythm, blood pressure, chest pain and heart failure care.",
+      "icon": "HeartPulse",
+      "commonConditions": [
+        "Hypertension",
+        "Chest pain",
+        "Arrhythmia"
+      ]
+    },
+    {
+      "_id": "65de00000000000000000002",
+      "name": "Neurology",
+      "slug": "neurology",
+      "description": "Migraine, seizures, stroke recovery and nerve disorders.",
+      "icon": "Brain",
+      "commonConditions": [
+        "Migraine",
+        "Epilepsy",
+        "Stroke"
+      ]
+    },
+    {
+      "_id": "65de00000000000000000003",
+      "name": "Pediatrics",
+      "slug": "pediatrics",
+      "description": "Newborn checks, vaccinations, growth and childhood illness.",
+      "icon": "Baby",
+      "commonConditions": [
+        "Fever",
+        "Asthma",
+        "Vaccination"
+      ]
+    },
+    {
+      "_id": "65de00000000000000000004",
+      "name": "Dermatology",
+      "slug": "dermatology",
+      "description": "Acne, eczema, psoriasis, allergies and hair or nail problems.",
+      "icon": "ScanFace",
+      "commonConditions": [
+        "Acne",
+        "Eczema",
+        "Psoriasis"
+      ]
+    },
+    {
+      "_id": "65de00000000000000000005",
+      "name": "Orthopedics",
+      "slug": "orthopedics",
+      "description": "Joint pain, fractures, back pain and sports injuries.",
+      "icon": "Bone",
+      "commonConditions": [
+        "Back pain",
+        "Arthritis",
+        "Fracture"
+      ]
+    },
+    {
+      "_id": "65de00000000000000000006",
+      "name": "General Medicine",
+      "slug": "general-medicine",
+      "description": "First point of care for fever, infections and chronic illness.",
+      "icon": "Stethoscope",
+      "commonConditions": [
+        "Diabetes",
+        "Fever",
+        "Thyroid"
+      ]
+    }
+  ],
+  "doctors": [
+    {
+      "_id": "65d000000000000000000001",
+      "name": "Dr. Farhana Rahman",
+      "image": "https://randomuser.me/api/portraits/women/44.jpg",
+      "specialization": "Interventional Cardiologist",
+      "department": {
+        "name": "Cardiology",
+        "slug": "cardiology"
+      },
+      "clinic": {
+        "name": "Banani Heart & Vascular Centre"
+      },
+      "city": "Dhaka",
+      "qualifications": [
+        "MBBS",
+        "MD (Cardiology)",
+        "FACC"
+      ],
+      "experienceYears": 14,
+      "consultationFee": 1500,
+      "avgRating": 4.9,
+      "reviewCount": 312,
+      "isVerifiedBadge": true,
+      "modes": [
+        "in-person",
+        "online"
+      ],
+      "bio": "Dr. Farhana Rahman is an interventional cardiologist with 14 years of clinical experience, currently practising at Banani Heart & Vascular Centre in Dhaka. Patients commonly book for hypertension and chest pain, follow-up reviews and second opinions. Consultations are available in person and online by video.",
+      "languages": [
+        "Bangla",
+        "English"
+      ],
+      "expertise": [
+        "Hypertension",
+        "Chest pain",
+        "Arrhythmia",
+        "Cardiology follow-up care"
+      ],
+      "opensIn": {
+        "days": 1,
+        "time": "16:30"
+      }
+    },
+    {
+      "_id": "65d000000000000000000002",
+      "name": "Dr. Tanvir Ahmed",
+      "image": "https://randomuser.me/api/portraits/men/32.jpg",
+      "specialization": "Consultant Neurologist",
+      "department": {
+        "name": "Neurology",
+        "slug": "neurology"
+      },
+      "clinic": {
+        "name": "Dhanmondi Neuro Care Clinic"
+      },
+      "city": "Dhaka",
+      "qualifications": [
+        "MBBS",
+        "FCPS (Medicine)",
+        "MD (Neurology)"
+      ],
+      "experienceYears": 11,
+      "consultationFee": 1200,
+      "avgRating": 4.8,
+      "reviewCount": 204,
+      "isVerifiedBadge": true,
+      "modes": [
+        "in-person",
+        "online"
+      ],
+      "bio": "Dr. Tanvir Ahmed is a consultant neurologist with 11 years of clinical experience, currently practising at Dhanmondi Neuro Care Clinic in Dhaka. Patients commonly book for migraine and epilepsy, follow-up reviews and second opinions. Consultations are available in person and online by video.",
+      "languages": [
+        "Bangla",
+        "English"
+      ],
+      "expertise": [
+        "Migraine",
+        "Epilepsy",
+        "Stroke",
+        "Neurology follow-up care"
+      ],
+      "opensIn": {
+        "days": 1,
+        "time": "19:00"
+      }
+    },
+    {
+      "_id": "65d000000000000000000003",
+      "name": "Dr. Nusrat Jahan",
+      "image": "https://randomuser.me/api/portraits/women/68.jpg",
+      "specialization": "Pediatrician & Neonatologist",
+      "department": {
+        "name": "Pediatrics",
+        "slug": "pediatrics"
+      },
+      "clinic": {
+        "name": "Little Steps Children's Clinic"
+      },
+      "city": "Chattogram",
+      "qualifications": [
+        "MBBS",
+        "FCPS (Pediatrics)"
+      ],
+      "experienceYears": 9,
+      "consultationFee": 1000,
+      "avgRating": 4.9,
+      "reviewCount": 276,
+      "isVerifiedBadge": true,
+      "modes": [
+        "in-person"
+      ],
+      "bio": "Dr. Nusrat Jahan is a pediatrician & neonatologist with 9 years of clinical experience, currently practising at Little Steps Children's Clinic in Chattogram. Patients commonly book for fever and asthma, follow-up reviews and second opinions. Consultations are available in person at the clinic.",
+      "languages": [
+        "Bangla",
+        "English"
+      ],
+      "expertise": [
+        "Fever",
+        "Asthma",
+        "Vaccination",
+        "Pediatrics follow-up care"
+      ],
+      "opensIn": {
+        "days": 2,
+        "time": "10:00"
+      }
+    },
+    {
+      "_id": "65d000000000000000000004",
+      "name": "Dr. Imran Hossain",
+      "image": "https://randomuser.me/api/portraits/men/46.jpg",
+      "specialization": "Orthopedic & Spine Surgeon",
+      "department": {
+        "name": "Orthopedics",
+        "slug": "orthopedics"
+      },
+      "clinic": {
+        "name": "Uttara Bone & Joint Hospital"
+      },
+      "city": "Dhaka",
+      "qualifications": [
+        "MBBS",
+        "MS (Orthopedics)"
+      ],
+      "experienceYears": 16,
+      "consultationFee": 1800,
+      "avgRating": 4.7,
+      "reviewCount": 188,
+      "isVerifiedBadge": true,
+      "modes": [
+        "in-person"
+      ],
+      "bio": "Dr. Imran Hossain is an orthopedic & spine surgeon with 16 years of clinical experience, currently practising at Uttara Bone & Joint Hospital in Dhaka. Patients commonly book for back pain and arthritis, follow-up reviews and second opinions. Consultations are available in person at the clinic.",
+      "languages": [
+        "Bangla",
+        "English"
+      ],
+      "expertise": [
+        "Back pain",
+        "Arthritis",
+        "Fracture",
+        "Orthopedics follow-up care"
+      ],
+      "opensIn": {
+        "days": 2,
+        "time": "17:15"
+      }
+    },
+    {
+      "_id": "65d000000000000000000005",
+      "name": "Dr. Sabrina Karim",
+      "image": "https://randomuser.me/api/portraits/women/26.jpg",
+      "specialization": "Consultant Dermatologist",
+      "department": {
+        "name": "Dermatology",
+        "slug": "dermatology"
+      },
+      "clinic": {
+        "name": "Gulshan Skin & Laser Centre"
+      },
+      "city": "Dhaka",
+      "qualifications": [
+        "MBBS",
+        "DDV",
+        "FCPS (Dermatology)"
+      ],
+      "experienceYears": 8,
+      "consultationFee": 1200,
+      "avgRating": 4.8,
+      "reviewCount": 159,
+      "isVerifiedBadge": true,
+      "modes": [
+        "in-person",
+        "online"
+      ],
+      "bio": "Dr. Sabrina Karim is a consultant dermatologist with 8 years of clinical experience, currently practising at Gulshan Skin & Laser Centre in Dhaka. Patients commonly book for acne and eczema, follow-up reviews and second opinions. Consultations are available in person and online by video.",
+      "languages": [
+        "Bangla",
+        "English"
+      ],
+      "expertise": [
+        "Acne",
+        "Eczema",
+        "Psoriasis",
+        "Dermatology follow-up care"
+      ],
+      "opensIn": {
+        "days": 1,
+        "time": "18:00"
+      }
+    },
+    {
+      "_id": "65d000000000000000000006",
+      "name": "Dr. Mahmudul Hasan",
+      "image": "https://randomuser.me/api/portraits/men/75.jpg",
+      "specialization": "Internal Medicine Specialist",
+      "department": {
+        "name": "General Medicine",
+        "slug": "general-medicine"
+      },
+      "clinic": {
+        "name": "Sylhet City Medical Centre"
+      },
+      "city": "Sylhet",
+      "qualifications": [
+        "MBBS",
+        "FCPS (Medicine)"
+      ],
+      "experienceYears": 12,
+      "consultationFee": 800,
+      "avgRating": 4.7,
+      "reviewCount": 231,
+      "isVerifiedBadge": true,
+      "modes": [
+        "in-person",
+        "online"
+      ],
+      "bio": "Dr. Mahmudul Hasan is an internal medicine specialist with 12 years of clinical experience, currently practising at Sylhet City Medical Centre in Sylhet. Patients commonly book for diabetes and fever, follow-up reviews and second opinions. Consultations are available in person and online by video.",
+      "languages": [
+        "Bangla",
+        "English"
+      ],
+      "expertise": [
+        "Diabetes",
+        "Fever",
+        "Thyroid",
+        "General Medicine follow-up care"
+      ],
+      "opensIn": {
+        "days": 1,
+        "time": "20:30"
+      }
+    },
+    {
+      "_id": "65d000000000000000000007",
+      "name": "Dr. Rumana Islam",
+      "image": "https://randomuser.me/api/portraits/women/12.jpg",
+      "specialization": "Clinical Cardiologist",
+      "department": {
+        "name": "Cardiology",
+        "slug": "cardiology"
+      },
+      "clinic": {
+        "name": "Chattogram Heart Institute"
+      },
+      "city": "Chattogram",
+      "qualifications": [
+        "MBBS",
+        "MD (Cardiology)"
+      ],
+      "experienceYears": 8,
+      "consultationFee": 1100,
+      "avgRating": 4.6,
+      "reviewCount": 142,
+      "isVerifiedBadge": true,
+      "modes": [
+        "in-person",
+        "online"
+      ],
+      "bio": "Dr. Rumana Islam is a clinical cardiologist with 8 years of clinical experience, currently practising at Chattogram Heart Institute in Chattogram. Patients commonly book for hypertension and chest pain, follow-up reviews and second opinions. Consultations are available in person and online by video.",
+      "languages": [
+        "Bangla",
+        "English"
+      ],
+      "expertise": [
+        "Hypertension",
+        "Chest pain",
+        "Arrhythmia",
+        "Cardiology follow-up care"
+      ],
+      "opensIn": {
+        "days": 2,
+        "time": "15:00"
+      }
+    },
+    {
+      "_id": "65d000000000000000000008",
+      "name": "Dr. Kamrul Hasan",
+      "image": "https://randomuser.me/api/portraits/men/51.jpg",
+      "specialization": "Neurologist & Headache Specialist",
+      "department": {
+        "name": "Neurology",
+        "slug": "neurology"
+      },
+      "clinic": {
+        "name": "Rajshahi Neuro Centre"
+      },
+      "city": "Rajshahi",
+      "qualifications": [
+        "MBBS",
+        "MD (Neurology)"
+      ],
+      "experienceYears": 7,
+      "consultationFee": 900,
+      "avgRating": 4.5,
+      "reviewCount": 98,
+      "isVerifiedBadge": true,
+      "modes": [
+        "online"
+      ],
+      "bio": "Dr. Kamrul Hasan is a neurologist & headache specialist with 7 years of clinical experience, currently practising at Rajshahi Neuro Centre in Rajshahi. Patients commonly book for migraine and epilepsy, follow-up reviews and second opinions. Consultations are available online by video.",
+      "languages": [
+        "Bangla",
+        "English"
+      ],
+      "expertise": [
+        "Migraine",
+        "Epilepsy",
+        "Stroke",
+        "Neurology follow-up care"
+      ],
+      "opensIn": {
+        "days": 1,
+        "time": "21:00"
+      }
+    },
+    {
+      "_id": "65d000000000000000000009",
+      "name": "Dr. Tasnim Ara",
+      "image": "https://randomuser.me/api/portraits/women/57.jpg",
+      "specialization": "Consultant Pediatrician",
+      "department": {
+        "name": "Pediatrics",
+        "slug": "pediatrics"
+      },
+      "clinic": {
+        "name": "Mirpur Child Health Clinic"
+      },
+      "city": "Dhaka",
+      "qualifications": [
+        "MBBS",
+        "DCH",
+        "MD (Pediatrics)"
+      ],
+      "experienceYears": 12,
+      "consultationFee": 1300,
+      "avgRating": 4.8,
+      "reviewCount": 221,
+      "isVerifiedBadge": true,
+      "modes": [
+        "in-person",
+        "online"
+      ],
+      "bio": "Dr. Tasnim Ara is a consultant pediatrician with 12 years of clinical experience, currently practising at Mirpur Child Health Clinic in Dhaka. Patients commonly book for fever and asthma, follow-up reviews and second opinions. Consultations are available in person and online by video.",
+      "languages": [
+        "Bangla",
+        "English"
+      ],
+      "expertise": [
+        "Fever",
+        "Asthma",
+        "Vaccination",
+        "Pediatrics follow-up care"
+      ],
+      "opensIn": {
+        "days": 1,
+        "time": "17:30"
+      }
+    },
+    {
+      "_id": "65d000000000000000000010",
+      "name": "Dr. Arif Mahmud",
+      "image": "https://randomuser.me/api/portraits/men/22.jpg",
+      "specialization": "Dermatologist & Venereologist",
+      "department": {
+        "name": "Dermatology",
+        "slug": "dermatology"
+      },
+      "clinic": {
+        "name": "Khulna Skin Care Centre"
+      },
+      "city": "Khulna",
+      "qualifications": [
+        "MBBS",
+        "DDV"
+      ],
+      "experienceYears": 6,
+      "consultationFee": 700,
+      "avgRating": 4.4,
+      "reviewCount": 76,
+      "isVerifiedBadge": false,
+      "modes": [
+        "in-person"
+      ],
+      "bio": "Dr. Arif Mahmud is a dermatologist & venereologist with 6 years of clinical experience, currently practising at Khulna Skin Care Centre in Khulna. Patients commonly book for acne and eczema, follow-up reviews and second opinions. Consultations are available in person at the clinic.",
+      "languages": [
+        "Bangla",
+        "English"
+      ],
+      "expertise": [
+        "Acne",
+        "Eczema",
+        "Psoriasis",
+        "Dermatology follow-up care"
+      ],
+      "opensIn": {
+        "days": 3,
+        "time": "11:00"
+      }
+    },
+    {
+      "_id": "65d000000000000000000011",
+      "name": "Dr. Shirin Sultana",
+      "image": "https://randomuser.me/api/portraits/women/90.jpg",
+      "specialization": "Rheumatology & Joint Specialist",
+      "department": {
+        "name": "Orthopedics",
+        "slug": "orthopedics"
+      },
+      "clinic": {
+        "name": "Sylhet Orthopedic Hospital"
+      },
+      "city": "Sylhet",
+      "qualifications": [
+        "MBBS",
+        "MS (Orthopedics)"
+      ],
+      "experienceYears": 10,
+      "consultationFee": 1000,
+      "avgRating": 4.6,
+      "reviewCount": 133,
+      "isVerifiedBadge": true,
+      "modes": [
+        "in-person",
+        "online"
+      ],
+      "bio": "Dr. Shirin Sultana is a rheumatology & joint specialist with 10 years of clinical experience, currently practising at Sylhet Orthopedic Hospital in Sylhet. Patients commonly book for back pain and arthritis, follow-up reviews and second opinions. Consultations are available in person and online by video.",
+      "languages": [
+        "Bangla",
+        "English"
+      ],
+      "expertise": [
+        "Back pain",
+        "Arthritis",
+        "Fracture",
+        "Orthopedics follow-up care"
+      ],
+      "opensIn": {
+        "days": 4,
+        "time": "10:30"
+      }
+    },
+    {
+      "_id": "65d000000000000000000012",
+      "name": "Dr. Nazmul Karim",
+      "image": "https://randomuser.me/api/portraits/men/64.jpg",
+      "specialization": "Family Physician",
+      "department": {
+        "name": "General Medicine",
+        "slug": "general-medicine"
+      },
+      "clinic": {
+        "name": "Gulshan Family Clinic"
+      },
+      "city": "Dhaka",
+      "qualifications": [
+        "MBBS",
+        "CCD",
+        "FCGP"
+      ],
+      "experienceYears": 15,
+      "consultationFee": 600,
+      "avgRating": 4.7,
+      "reviewCount": 389,
+      "isVerifiedBadge": true,
+      "modes": [
+        "in-person",
+        "online"
+      ],
+      "bio": "Dr. Nazmul Karim is a family physician with 15 years of clinical experience, currently practising at Gulshan Family Clinic in Dhaka. Patients commonly book for diabetes and fever, follow-up reviews and second opinions. Consultations are available in person and online by video.",
+      "languages": [
+        "Bangla",
+        "English"
+      ],
+      "expertise": [
+        "Diabetes",
+        "Fever",
+        "Thyroid",
+        "General Medicine follow-up care"
+      ],
+      "opensIn": {
+        "days": 1,
+        "time": "15:45"
+      }
+    },
+    {
+      "_id": "65d000000000000000000013",
+      "name": "Dr. Fahmida Haque",
+      "image": "https://randomuser.me/api/portraits/women/33.jpg",
+      "specialization": "Internal Medicine Consultant",
+      "department": {
+        "name": "General Medicine",
+        "slug": "general-medicine"
+      },
+      "clinic": {
+        "name": "Rajshahi Medicare Hospital"
+      },
+      "city": "Rajshahi",
+      "qualifications": [
+        "MBBS",
+        "FCPS (Medicine)"
+      ],
+      "experienceYears": 9,
+      "consultationFee": 800,
+      "avgRating": 4.5,
+      "reviewCount": 117,
+      "isVerifiedBadge": true,
+      "modes": [
+        "in-person"
+      ],
+      "bio": "Dr. Fahmida Haque is an internal medicine consultant with 9 years of clinical experience, currently practising at Rajshahi Medicare Hospital in Rajshahi. Patients commonly book for diabetes and fever, follow-up reviews and second opinions. Consultations are available in person at the clinic.",
+      "languages": [
+        "Bangla",
+        "English"
+      ],
+      "expertise": [
+        "Diabetes",
+        "Fever",
+        "Thyroid",
+        "General Medicine follow-up care"
+      ],
+      "opensIn": {
+        "days": 2,
+        "time": "09:30"
+      }
+    },
+    {
+      "_id": "65d000000000000000000014",
+      "name": "Dr. Rezaul Kabir",
+      "image": "https://randomuser.me/api/portraits/men/85.jpg",
+      "specialization": "Senior Consultant Cardiologist",
+      "department": {
+        "name": "Cardiology",
+        "slug": "cardiology"
+      },
+      "clinic": {
+        "name": "Khulna Cardiac Care"
+      },
+      "city": "Khulna",
+      "qualifications": [
+        "MBBS",
+        "FCPS (Medicine)",
+        "MD (Cardiology)"
+      ],
+      "experienceYears": 18,
+      "consultationFee": 2000,
+      "avgRating": 4.8,
+      "reviewCount": 265,
+      "isVerifiedBadge": true,
+      "modes": [
+        "in-person"
+      ],
+      "bio": "Dr. Rezaul Kabir is a senior consultant cardiologist with 18 years of clinical experience, currently practising at Khulna Cardiac Care in Khulna. Patients commonly book for hypertension and chest pain, follow-up reviews and second opinions. Consultations are available in person at the clinic.",
+      "languages": [
+        "Bangla",
+        "English"
+      ],
+      "expertise": [
+        "Hypertension",
+        "Chest pain",
+        "Arrhythmia",
+        "Cardiology follow-up care"
+      ],
+      "opensIn": {
+        "days": 5,
+        "time": "16:00"
+      }
+    }
+  ]
+}

@@ -10,8 +10,9 @@ You need Node.js 22.18 or newer.
 
 1. Install the packages: `npm install`
 2. Copy `.env.example` to `.env` and fill in your values
-3. Start the server: `npm run dev`
-4. Open http://localhost:4000/api/health
+3. Add the starter departments and doctors: `npm run seed`
+4. Start the server: `npm run dev`
+5. Open http://localhost:4000/api/health
 
 ## Settings
 
@@ -28,6 +29,7 @@ You need Node.js 22.18 or newer.
 |---|---|
 | `npm run dev` | Starts `index.js` with nodemon, which restarts it when a file changes |
 | `npm start` | Runs the server without nodemon, for the hosting site |
+| `npm run seed` | Adds the starter departments and doctors from `starter-data.json` and renews their open times. Nothing else is changed |
 | `npm run lint` | Checks the code style |
 
 ## Code
