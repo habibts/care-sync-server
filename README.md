@@ -2,11 +2,11 @@
 
 REST API for CareSync, a telehealth and specialist booking platform.
 
-Built with Node.js, Express 5, TypeScript, MongoDB (Mongoose) and Zod.
+Built with Node.js, Express 5, JavaScript, MongoDB (Mongoose) and Zod.
 
 ## Run it on your computer
 
-You need Node.js 22.18 or newer. It runs the TypeScript files directly.
+You need Node.js 22.18 or newer.
 
 1. Install the packages: `npm install`
 2. Copy `.env.example` to `.env` and fill in your values
@@ -19,7 +19,7 @@ You need Node.js 22.18 or newer. It runs the TypeScript files directly.
 |---|---|---|
 | `NODE_ENV` | No | `development` or `production` |
 | `PORT` | No | Port of the server, `4000` if empty |
-| `CLIENT_URL` | In production | Website that may call the API; separate several with commas |
+| `CLIENT_URL` | In production | Website that may call the API; separate several with commas. The first one handles login |
 | `MONGODB_URI` | In production | MongoDB Atlas connection string |
 
 ## Commands
@@ -27,24 +27,20 @@ You need Node.js 22.18 or newer. It runs the TypeScript files directly.
 | Command | What it does |
 |---|---|
 | `npm run dev` | Starts `index.js` with nodemon, which restarts it when a file changes |
-| `npm run build` | Compiles TypeScript into `dist` |
-| `npm start` | Runs the compiled server |
-| `npm run typecheck` | Checks the types |
+| `npm start` | Runs the server without nodemon, for the hosting site |
 | `npm run lint` | Checks the code style |
 
-## Folders
+## Code
 
-```
-index.js           Start file, loads src/server.ts
-src
-├── server.ts      Connects to the database and starts the server
-├── app.ts         Express app: security, routes, errors
-├── config         Settings from .env, database connection
-├── middlewares    Code that runs before or after the routes
-├── modules        One folder per feature (routes, controller, ...)
-├── routes         Lists all the features under /api
-└── utils          Small shared helpers
-```
+All the code is in `index.js`, in this order:
+
+1. Settings from `.env`
+2. MongoDB connection and models
+3. Helpers
+4. Middleware: security, CORS, login and role checks
+5. API routes
+6. Errors
+7. Start
 
 ## Answers
 
@@ -62,8 +58,30 @@ Error:
 
 Lists also have `meta` with the page numbers. Form errors also have `errors`, one for each field.
 
+## Login and roles
+
+People log in on the website (`care-sync-client`). For each request to a private route, the website sends a token that lasts 5 minutes:
+
+```
+Authorization: Bearer <token>
+```
+
+The website signs the token with a private key. This API checks it with the website's public key, from `/api/auth/jwks`, so the two share no secret.
+
+| Answer | Meaning |
+|---|---|
+| `401` | No token, or it is wrong, changed or expired |
+| `403` | Logged in, but with the wrong role |
+| `503` | The website didn't answer, so the token can't be checked |
+
+The checks are `requireAuth` and `requireRole` in `index.js`.
+
 ## Routes
 
-| Method | Address | What it does |
-|---|---|---|
-| GET | `/api/health` | Shows whether the server and database are working |
+| Method | Address | Who | What it does |
+|---|---|---|---|
+| GET | `/api/health` | Everyone | Shows whether the server and database are working |
+| GET | `/api/users/me` | Logged in | The person's own account |
+| | `/api/appointments/*` | Logged in | Routes come in the booking step |
+| | `/api/slots/*` | Doctor (`operator`) | Routes come in the slot step |
+| | `/api/admin/*` | Admin | Routes come in the admin step |

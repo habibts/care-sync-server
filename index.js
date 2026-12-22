@@ -1,2 +1,268 @@
-// Start file. "npm run dev" runs this with nodemon, which restarts it when a file changes.
-import "./src/server.ts";
+import { existsSync } from "node:fs";
+import cors from "cors";
+import express from "express";
+import helmet from "helmet";
+import { createRemoteJWKSet, errors as joseErrors, jwtVerify } from "jose";
+import mongoose from "mongoose";
+import { z } from "zod";
+
+// All the backend code of CareSync is in this file, in this order:
+//   1. Settings   2. MongoDB   3. Helpers   4. Middleware   5. API routes   6. Errors   7. Start
+
+// ==================== 1. Settings ====================
+
+// On your computer the settings come from .env; on the hosting site they are already set
+if (existsSync(".env")) process.loadEnvFile(".env");
+
+const { MONGODB_URI } = process.env;
+const PORT = Number(process.env.PORT || 4000);
+const isProduction = process.env.NODE_ENV === "production";
+
+// Websites that may call this API. A browser never sends the last "/", so it's removed.
+const clientUrls = (process.env.CLIENT_URL || "http://localhost:3000")
+  .split(",")
+  .map((url) => url.trim().replace(/\/+$/, ""));
+
+// Only names and reasons are printed, never the values, because they can hold passwords
+const problems = [];
+if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) problems.push("PORT must be a number from 1 to 65535");
+if (!clientUrls.every((url) => /^https?:\/\//.test(url) && URL.canParse(url))) {
+  problems.push("CLIENT_URL must be a full address, like http://localhost:3000");
+}
+if (MONGODB_URI && !/^mongodb(\+srv)?:\/\/[^<>]+$/.test(MONGODB_URI)) {
+  problems.push("MONGODB_URI must start with mongodb:// or mongodb+srv:// and have no <placeholder> in it");
+}
+if (isProduction && !process.env.CLIENT_URL) problems.push("CLIENT_URL is required in production");
+if (isProduction && !MONGODB_URI) problems.push("MONGODB_URI is required in production");
+
+if (problems.length > 0) {
+  console.error(`The server can't start. Check these settings in .env:\n  ${problems.join("\n  ")}`);
+  process.exit(1);
+}
+
+// ==================== 2. MongoDB ====================
+
+// Without a connection, fail at once instead of making the visitor wait 10 seconds
+mongoose.set("bufferCommands", false);
+
+async function connectDatabase() {
+  if (!MONGODB_URI) {
+    console.warn("MONGODB_URI is empty in .env, so the server is running without a database.");
+    return;
+  }
+  await mongoose.connect(MONGODB_URI, { serverSelectionTimeoutMS: 10_000 });
+  console.log(`MongoDB connected to "${mongoose.connection.name}"`);
+
+  mongoose.connection.on("disconnected", () => console.warn("MongoDB disconnected"));
+  mongoose.connection.on("reconnected", () => console.log("MongoDB reconnected"));
+}
+
+const roles = ["patient", "operator", "admin"];
+
+// Accounts are created by Better Auth on the website. Here we read the same "user" collection.
+const User = mongoose.model(
+  "User",
+  new mongoose.Schema(
+    {
+      name: { type: String, required: true },
+      email: { type: String, required: true },
+      image: String,
+      role: { type: String, enum: roles, required: true },
+    },
+    // Better Auth manages this collection and its indexes, so Mongoose shouldn't set it up
+    { collection: "user", versionKey: false, autoIndex: false, autoCreate: false },
+  ),
+);
+
+// ==================== 3. Helpers ====================
+
+/**
+ * An error the visitor may read. Throw it anywhere in a route:
+ *   throw new ApiError(404, "Doctor not found");
+ */
+class ApiError extends Error {
+  constructor(statusCode, message, errors) {
+    super(message);
+    this.statusCode = statusCode;
+    this.errors = errors; // problems with single fields: [{ field, message }]
+  }
+}
+
+/** Every successful answer has the same shape: { success, message, data, meta? } */
+function sendResponse(res, { status = 200, message, data, meta }) {
+  res.status(status).json({ success: true, message, data, meta });
+}
+
+// ==================== 4. Middleware ====================
+
+const app = express();
+
+// The order matters: every request passes through these from top to bottom
+app.use(helmet());
+app.use(cors({ origin: clientUrls }));
+app.use(express.json({ limit: "100kb" }));
+
+// The website handles login and signs the tokens with a private key that only it can use.
+// Here we only need its public keys, which jose downloads once and remembers.
+const loginSite = clientUrls[0];
+const publicKeys = createRemoteJWKSet(new URL("/api/auth/jwks", loginSite));
+const tokenSchema = z.object({ sub: z.string().min(1), role: z.enum(roles) });
+
+/** True when the website didn't answer with its keys, which isn't the visitor's fault */
+function couldNotGetKeys(error) {
+  if (error instanceof z.ZodError) return false;
+  if (!(error instanceof joseErrors.JOSEError)) return true;
+  // jose uses its general code when the website answers with something else than keys
+  return ["ERR_JWKS_TIMEOUT", "ERR_JWKS_INVALID", "ERR_JOSE_GENERIC"].includes(error.code);
+}
+
+/**
+ * 401 unless the request has a valid token: "Authorization: Bearer <token>"
+ * After this, routes can use req.user: { id, role }
+ */
+async function requireAuth(req, _res, next) {
+  const token = req.headers.authorization?.match(/^Bearer (\S+)$/i)?.[1];
+  if (!token) throw new ApiError(401, "Please log in to continue.");
+
+  try {
+    // Our website must have made this token, for this API, and it must not have expired
+    const { payload } = await jwtVerify(token, publicKeys, {
+      algorithms: ["EdDSA"],
+      issuer: loginSite,
+      audience: "caresync-api",
+      requiredClaims: ["exp"],
+    });
+    const { sub, role } = tokenSchema.parse(payload);
+    req.user = { id: sub, role };
+  } catch (error) {
+    if (couldNotGetKeys(error)) {
+      console.error(`Could not get the login keys from ${loginSite}:`, error);
+      throw new ApiError(503, "We can't check your login right now. Please try again in a moment.");
+    }
+    throw new ApiError(401, "Your login is no longer valid. Please log in again.");
+  }
+  next();
+}
+
+/** 403 unless the person has one of these roles. Always use it after requireAuth. */
+function requireRole(...allowed) {
+  return (req, _res, next) => {
+    if (!allowed.includes(req.user.role)) {
+      throw new ApiError(403, "Your account doesn't have access to this.");
+    }
+    next();
+  };
+}
+
+// Private areas. The check stands before every route in the area, so a new route
+// can't be left open by mistake. Keep these lines above the routes.
+app.use("/api/appointments", requireAuth);
+app.use("/api/slots", requireAuth, requireRole("operator"));
+app.use("/api/admin", requireAuth, requireRole("admin"));
+
+// ==================== 5. API routes ====================
+
+// ---------- Health ----------
+
+/** Shows that the server runs and whether it reaches the database */
+app.get("/api/health", (_req, res) => {
+  const isConnected = mongoose.connection.readyState === mongoose.ConnectionStates.connected;
+  sendResponse(res, {
+    message: "CareSync API is running",
+    data: {
+      database: isConnected ? "connected" : "not connected",
+      uptimeSeconds: Math.round(process.uptime()),
+    },
+  });
+});
+
+// ---------- Users ----------
+
+/** The logged-in person's own account */
+app.get("/api/users/me", requireAuth, async (req, res) => {
+  const user = await User.findById(req.user.id).lean();
+  // The token can live a few minutes longer than a deleted account
+  if (!user) throw new ApiError(401, "This account no longer exists.");
+
+  const { _id, name, email, image, role } = user;
+  sendResponse(res, {
+    message: "Your account",
+    data: { id: _id, name, email, image: image ?? null, role },
+  });
+});
+
+// ==================== 6. Errors ====================
+
+// Runs when no route above matched the address
+app.use((req) => {
+  throw new ApiError(404, `No route for ${req.method} ${req.path}`);
+});
+
+/** Turns known errors into an ApiError. Returns undefined for anything unexpected. */
+function toApiError(error) {
+  if (error instanceof ApiError) return error;
+
+  if (error instanceof z.ZodError) {
+    const fields = error.issues.map(({ path, message }) => ({ field: path.join("."), message }));
+    return new ApiError(400, "Please check the information you sent.", fields);
+  }
+  if (error instanceof mongoose.Error.ValidationError) {
+    const fields = Object.values(error.errors).map(({ path, message }) => ({ field: path, message }));
+    return new ApiError(400, "Please check the information you sent.", fields);
+  }
+  // For example an id in the address that isn't a MongoDB id
+  if (error instanceof mongoose.Error.CastError) {
+    return new ApiError(400, `Invalid value for "${error.path}".`);
+  }
+  // A unique index refused a second copy
+  if (error instanceof mongoose.mongo.MongoServerError && error.code === 11000) {
+    return new ApiError(409, "This already exists.");
+  }
+  // Errors from express.json()
+  if (error?.type === "entity.parse.failed") return new ApiError(400, "The request isn't valid JSON.");
+  if (error?.type === "entity.too.large") return new ApiError(413, "The request is too large.");
+}
+
+// Every error ends up here and gets the same shape: { success: false, message, errors? }
+// Express recognizes an error handler by its four parameters, so _next has to stay.
+app.use((error, _req, res, _next) => {
+  const known = toApiError(error);
+
+  // Unexpected errors go to the server's log. The visitor doesn't see the details.
+  if (!known) console.error(error);
+
+  res.status(known?.statusCode ?? 500).json({
+    success: false,
+    message: known?.message ?? "Something went wrong on our side. Please try again.",
+    errors: known?.errors,
+  });
+});
+
+// ==================== 7. Start ====================
+
+try {
+  await connectDatabase();
+} catch (error) {
+  console.error("Could not connect to MongoDB:", error.message);
+  console.error("Check MONGODB_URI in .env, and that Atlas > Network Access allows your IP address.");
+  process.exit(1);
+}
+
+const server = app.listen(PORT, (error) => {
+  if (error) {
+    console.error(`Could not start on port ${PORT}:`, error.message);
+    process.exit(1);
+  }
+  console.log(`CareSync API is running at http://localhost:${PORT}/api/health`);
+});
+
+/** Finishes the requests in progress before the server stops, e.g. during a new deployment */
+function shutDown() {
+  server.close(async () => {
+    await mongoose.disconnect();
+    process.exit(0);
+  });
+}
+
+process.once("SIGTERM", shutDown);
+process.once("SIGINT", shutDown);
