@@ -83,6 +83,7 @@ The checks are `requireAuth` and `requireRole` in `index.js`.
 | Method | Address | Who | What it does |
 |---|---|---|---|
 | GET | `/api/health` | Everyone | Shows whether the server and database are working |
+| GET | `/api/doctors` | Everyone | Doctors, one page at a time: `?page=2&limit=6` (at most 50 per page) |
 | GET | `/api/users/me` | Logged in | The person's own account |
 | | `/api/appointments/*` | Logged in | Routes come in the booking step |
 | | `/api/slots/*` | Doctor (`operator`) | Routes come in the slot step |

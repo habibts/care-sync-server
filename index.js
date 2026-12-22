@@ -145,6 +145,17 @@ function sendResponse(res, { status = 200, message, data, meta }) {
   res.status(status).json({ success: true, message, data, meta });
 }
 
+/** Leaves out filters with nothing in them, like the city in ?city=&page=2 */
+function withoutEmpty(query) {
+  return Object.fromEntries(Object.entries(query).filter(([, value]) => value !== ""));
+}
+
+/** An open time in the past can't be booked any more, so visitors get null instead */
+function hidePastTime(doctor) {
+  const isOpen = doctor.nextAvailable > new Date();
+  return { ...doctor, nextAvailable: isOpen ? doctor.nextAvailable : null };
+}
+
 // ==================== 4. Middleware ====================
 
 const app = express();
@@ -240,6 +251,44 @@ app.get("/api/users/me", requireAuth, async (req, res) => {
   sendResponse(res, {
     message: "Your account",
     data: { id: _id, name, email, image: image ?? null, role },
+  });
+});
+
+// ---------- Doctors ----------
+
+const doctorQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(50).default(6),
+});
+
+/** One page of doctors, best rated first: /api/doctors?page=2&limit=6 */
+app.get("/api/doctors", async (req, res) => {
+  const query = doctorQuerySchema.parse(withoutEmpty(req.query));
+  const filter = { status: "active" };
+
+  const { limit } = query;
+  const findPage = (page) =>
+    Doctor.aggregate()
+      .match(filter)
+      // _id comes last, so doctors with equal values keep the same order on every page
+      .sort({ isVerifiedBadge: -1, avgRating: -1, reviewCount: -1, _id: 1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      // The long texts are only needed on the doctor's own page
+      .project({ status: 0, bio: 0, languages: 0, expertise: 0 })
+      .exec();
+
+  // Both questions go to the database at the same time, which halves the waiting
+  const [total, found] = await Promise.all([Doctor.countDocuments(filter), findPage(query.page)]);
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+  // A page after the last one shows the last one
+  const page = Math.min(query.page, totalPages);
+  const doctors = page === query.page ? found : await findPage(page);
+
+  sendResponse(res, {
+    message: "Doctors",
+    data: doctors.map(hidePastTime),
+    meta: { page, limit, total, totalPages },
   });
 });
 
