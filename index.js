@@ -351,7 +351,7 @@ app.get("/api/doctors/:id", async (req, res) => {
   sendResponse(res, { message: "Doctor", data: hidePastTime(doctor) });
 });
 
-// ---------- Departments ----------
+// ---------- Departments and clinics ----------
 
 /** Every department, with its number of doctors, lowest fee and cities */
 app.get("/api/departments", async (_req, res) => {
@@ -380,6 +380,34 @@ app.get("/api/departments", async (_req, res) => {
     };
   });
   sendResponse(res, { message: "Departments", data });
+});
+
+/** The clinics where our doctors work, sorted by city and name */
+app.get("/api/clinics", async (_req, res) => {
+  const data = await Doctor.aggregate([
+    { $match: { status: "active" } },
+    { $unwind: "$modes" },
+    {
+      $group: {
+        _id: { name: "$clinic.name", city: "$city" },
+        departments: { $addToSet: "$department.name" },
+        modes: { $addToSet: "$modes" },
+        doctors: { $addToSet: "$_id" },
+      },
+    },
+    { $sort: { "_id.city": 1, "_id.name": 1 } },
+    {
+      $project: {
+        _id: { $concat: ["$_id.name", ", ", "$_id.city"] },
+        name: "$_id.name",
+        city: "$_id.city",
+        departments: { $sortArray: { input: "$departments", sortBy: 1 } },
+        modes: { $sortArray: { input: "$modes", sortBy: 1 } },
+        doctorCount: { $size: "$doctors" },
+      },
+    },
+  ]);
+  sendResponse(res, { message: "Clinics", data });
 });
 
 // ==================== 6. Errors ====================

@@ -86,6 +86,7 @@ The checks are `requireAuth` and `requireRole` in `index.js`.
 | GET | `/api/doctors` | Everyone | Doctors, with search, filters, sorting and pages |
 | GET | `/api/doctors/:id` | Everyone | One doctor's full profile |
 | GET | `/api/departments` | Everyone | Departments with their number of doctors, lowest fee and cities |
+| GET | `/api/clinics` | Everyone | Clinics where the doctors work |
 | GET | `/api/users/me` | Logged in | The person's own account |
 | | `/api/appointments/*` | Logged in | Routes come in the booking step |
 | | `/api/slots/*` | Doctor (`operator`) | Routes come in the slot step |
