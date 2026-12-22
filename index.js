@@ -53,7 +53,7 @@ async function connectDatabase() {
   await mongoose.connect(MONGODB_URI, { serverSelectionTimeoutMS: 10_000 });
   console.log(`MongoDB connected to "${mongoose.connection.name}"`);
 
-  await Doctor.createIndexes();
+  await Promise.all([Doctor.createIndexes(), Slot.createIndexes()]);
 
   mongoose.connection.on("disconnected", () => console.warn("MongoDB disconnected"));
   mongoose.connection.on("reconnected", () => console.log("MongoDB reconnected"));
@@ -125,6 +125,35 @@ doctorSchema.index({ status: 1, "department.slug": 1, consultationFee: 1 });
 doctorSchema.index({ status: 1, city: 1 });
 
 const Doctor = mongoose.model("Doctor", doctorSchema);
+
+/** A time a doctor has opened for booking */
+const slotSchema = new mongoose.Schema(
+  {
+    doctor: { type: mongoose.Schema.Types.ObjectId, ref: "Doctor", required: true },
+    // Copied from the doctor's own profile, never taken from the form
+    doctorName: { type: String, required: true },
+    clinicName: { type: String, required: true },
+    startsAt: { type: Date, required: true },
+    endsAt: {
+      type: Date,
+      required: true,
+      validate: {
+        validator(endsAt) {
+          return endsAt > this.startsAt;
+        },
+        message: "The end must be after the start.",
+      },
+    },
+    fee: { type: Number, required: true, min: 100, max: 20_000 }, // in BDT
+    mode: { type: String, enum: visitModes, required: true },
+    isBooked: { type: Boolean, default: false },
+  },
+  { versionKey: false, autoIndex: false, autoCreate: false },
+);
+// A doctor can't have two slots that start at the same time, even if two requests arrive together
+slotSchema.index({ doctor: 1, startsAt: 1 }, { unique: true });
+
+const Slot = mongoose.model("Slot", slotSchema);
 
 // ==================== 3. Helpers ====================
 
