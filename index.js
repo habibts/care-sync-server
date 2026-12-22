@@ -266,6 +266,7 @@ app.get("/api/users/me", requireAuth, async (req, res) => {
 
 const doctorQuerySchema = z
   .object({
+    search: z.string().trim().max(80).optional(),
     department: z.string().max(60).optional(), // slug, e.g. "cardiology"
     city: z.string().trim().max(40).optional(),
     mode: z.enum(visitModes).optional(),
@@ -281,8 +282,8 @@ const doctorQuerySchema = z
   });
 
 /**
- * One page of doctors, best rated first, with filters:
- *   /api/doctors?department=cardiology&city=Dhaka&minFee=500&maxFee=1500&page=2
+ * One page of doctors, best rated first, with search and filters:
+ *   /api/doctors?search=heart&city=Dhaka&minFee=500&maxFee=1500&page=2
  * A doctor must match every filter that is given.
  */
 app.get("/api/doctors", async (req, res) => {
@@ -295,6 +296,15 @@ app.get("/api/doctors", async (req, res) => {
   if (query.minRating) filter.avgRating = { $gte: query.minRating };
   if (query.minFee !== undefined || query.maxFee !== undefined) {
     filter.consultationFee = { $gte: query.minFee ?? 0, $lte: query.maxFee ?? Infinity };
+  }
+  if (query.search) {
+    const text = containsText(query.search);
+    filter.$or = [
+      { name: text },
+      { specialization: text },
+      { "clinic.name": text },
+      { "department.name": text },
+    ];
   }
 
   const { limit } = query;

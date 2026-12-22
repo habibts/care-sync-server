@@ -83,7 +83,7 @@ The checks are `requireAuth` and `requireRole` in `index.js`.
 | Method | Address | Who | What it does |
 |---|---|---|---|
 | GET | `/api/health` | Everyone | Shows whether the server and database are working |
-| GET | `/api/doctors` | Everyone | Doctors, with filters and pages |
+| GET | `/api/doctors` | Everyone | Doctors, with search, filters and pages |
 | GET | `/api/users/me` | Logged in | The person's own account |
 | | `/api/appointments/*` | Logged in | Routes come in the booking step |
 | | `/api/slots/*` | Doctor (`operator`) | Routes come in the slot step |
@@ -95,6 +95,7 @@ Use any of them together. A doctor must match all of them.
 
 | Name | Example | What it does |
 |---|---|---|
+| `search` | `heart` | Finds text in the name, specialization, clinic or department |
 | `department` | `cardiology` | Department slug |
 | `city` | `Dhaka` | Capital letters don't matter |
 | `mode` | `online` | `online` or `in-person` |
