@@ -683,6 +683,60 @@ app.post("/api/appointments", requireRole("patient"), async (req, res) => {
   });
 });
 
+const patientFields = "doctor startsAt endsAt mode fee status reason symptoms createdAt";
+const doctorCard = { path: "doctor", select: hiddenDoctorFields };
+
+/** The patient's own appointments: coming ones first (soonest on top), then earlier ones (newest on top) */
+app.get("/api/appointments/me", requireRole("patient"), async (req, res) => {
+  const all = await Appointment.find({ patient: req.user.id })
+    .select(patientFields)
+    .sort({ startsAt: -1 })
+    .populate(doctorCard)
+    .lean();
+  const isComing = ({ status }) => ["pending", "confirmed", "in-progress"].includes(status);
+
+  sendResponse(res, {
+    message: "Your appointments",
+    data: [...all.filter(isComing).reverse(), ...all.filter((visit) => !isComing(visit))],
+  });
+});
+
+/** One of the patient's own appointments */
+app.get("/api/appointments/:id", requireRole("patient"), async (req, res) => {
+  const appointment = await Appointment.findOne({ _id: req.params.id, patient: req.user.id })
+    .select(patientFields)
+    .populate(doctorCard)
+    .lean();
+  if (!appointment) throw new ApiError(404, "Appointment not found");
+  sendResponse(res, { message: "Your appointment", data: appointment });
+});
+
+/** Cancels a pending appointment and opens its slot again. Returns null if it isn't pending. */
+function cancelPending(filter) {
+  return mongoose.connection.transaction(async (session) => {
+    const appointment = await Appointment.findOneAndUpdate(
+      { ...filter, status: "pending" },
+      { status: "cancelled" },
+      { session, returnDocument: "after" },
+    ).lean();
+    if (appointment) await Slot.updateOne({ _id: appointment.slot }, { isBooked: false }, { session });
+    return appointment;
+  });
+}
+
+app.patch("/api/appointments/:id/cancel", requireRole("patient"), async (req, res) => {
+  const own = { _id: req.params.id, patient: req.user.id };
+  const cancelled = await cancelPending(own);
+  if (!cancelled) {
+    if (!(await Appointment.exists(own))) throw new ApiError(404, "Appointment not found");
+    throw new ApiError(409, "Only a pending appointment can be cancelled. Contact support if you've paid.");
+  }
+  sendResponse(res, {
+    message: "Appointment cancelled",
+    data: { _id: cancelled._id, status: cancelled.status },
+  });
+});
+
 // ---------- Departments and clinics ----------
 
 /** Every department, with its number of doctors, lowest fee and cities */

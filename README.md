@@ -100,6 +100,9 @@ The checks are `requireAuth` and `requireRole` in `index.js`.
 | GET | `/api/clinics` | Everyone | Clinics where the doctors work |
 | GET | `/api/users/me` | Logged in | The person's own account |
 | POST | `/api/appointments` | Patient | Books a slot: `slotId`, `startsAt`, `reason`, `symptoms`. A taken time answers 409 |
+| GET | `/api/appointments/me` | Patient | The patient's own appointments |
+| GET | `/api/appointments/:id` | Patient | One of their own appointments |
+| PATCH | `/api/appointments/:id/cancel` | Patient | Cancels a pending appointment and opens the slot again |
 | GET | `/api/slots` | Doctor | The doctor's own slots |
 | POST | `/api/slots` | Doctor | Adds a slot: `startsAt`, `endsAt`, `fee`, `mode`. Overlapping times are refused |
 | PATCH | `/api/slots/:id` | Doctor | Changes a slot that isn't booked |
