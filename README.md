@@ -35,7 +35,7 @@ You need Node.js 22.18 or newer.
 | `STRIPE_SECRET_KEY` | For payments | Stripe secret key in test mode, starts with `sk_test_` |
 | `STRIPE_WEBHOOK_SECRET` | No | Lets Stripe report payments itself, starts with `whsec_` |
 | `GEMINI_API_KEY` | For the assistant | Key from Google AI Studio |
-| `GEMINI_MODEL` | No | Gemini model, `gemini-3.8-flash` if empty |
+| `GEMINI_MODEL` | No | Gemini model, `gemini-3.5-flash-lite` if empty |
 | `IMGBB_API_KEY` | For photos | Key from api.imgbb.com |
 
 ## Commands
