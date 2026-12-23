@@ -2035,7 +2035,8 @@ app.post("/api/ai/chat", limitRequests(15, 5), async (req, res) => {
       isEmergency: false,
       disclaimer,
       ...(department && {
-        watchFor: answer.watchFor || undefined,
+        // The website ends the sentence itself
+        watchFor: answer.watchFor.replace(/[.\s]+$/, "") || undefined,
         department: { name: department.name, slug: department.slug, icon: department.icon },
         doctors,
       }),
