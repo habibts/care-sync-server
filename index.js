@@ -1245,11 +1245,14 @@ app.get("/api/payments/me", requireAuth, requireRole("patient"), async (req, res
   sendResponse(res, { message: "Your payments", data: payments.filter(isShown) });
 });
 
+// A receipt also names the doctor's registration number
+const { licenseNumber: _license, ...hiddenOnReceipt } = hiddenDoctorFields;
+
 /** One of the patient's own payments, for the receipt */
 app.get("/api/payments/:id", requireAuth, requireRole("patient"), async (req, res) => {
   const payment = await Payment.findOne({ _id: req.params.id, patient: req.user.id })
     .select(paymentFields)
-    .populate(paidVisit)
+    .populate({ ...paidVisit, populate: { path: "doctor", select: hiddenOnReceipt } })
     .lean();
   if (!payment) throw new ApiError(404, "Payment not found");
   sendResponse(res, { message: "Your payment", data: payment });
