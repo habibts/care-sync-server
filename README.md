@@ -32,6 +32,7 @@ You need Node.js 22.18 or newer.
 | `PORT` | No | Port of the server, `4000` if empty |
 | `CLIENT_URL` | In production | Website that may call the API; separate several with commas. The first one handles login |
 | `MONGODB_URI` | In production | MongoDB Atlas connection string |
+| `STRIPE_SECRET_KEY` | For payments | Stripe secret key in test mode, starts with `sk_test_` |
 
 ## Commands
 
@@ -106,6 +107,7 @@ The checks are `requireAuth` and `requireRole` in `index.js`.
 | GET | `/api/appointments/doctor` | Doctor | The doctor's patients, from today on |
 | PATCH | `/api/appointments/:id` | Doctor | Marks the attendance, or starts the visit |
 | POST | `/api/appointments/:id/prescription` | Doctor | Saves `medicines` and `advice`, and completes the visit |
+| POST | `/api/payments/checkout` | Patient | Opens the Stripe payment page for an `appointmentId` |
 | GET | `/api/slots` | Doctor | The doctor's own slots |
 | POST | `/api/slots` | Doctor | Adds a slot: `startsAt`, `endsAt`, `fee`, `mode`. Overlapping times are refused |
 | PATCH | `/api/slots/:id` | Doctor | Changes a slot that isn't booked |

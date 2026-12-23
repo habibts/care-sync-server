@@ -6,6 +6,7 @@ import express from "express";
 import helmet from "helmet";
 import { createRemoteJWKSet, errors as joseErrors, jwtVerify } from "jose";
 import mongoose from "mongoose";
+import Stripe from "stripe";
 import { z } from "zod";
 
 // All the backend code of CareSync is in this file, in this order:
@@ -16,7 +17,7 @@ import { z } from "zod";
 // On your computer the settings come from .env; on the hosting site they are already set
 if (existsSync(".env")) process.loadEnvFile(".env");
 
-const { MONGODB_URI } = process.env;
+const { MONGODB_URI, STRIPE_SECRET_KEY } = process.env;
 const PORT = Number(process.env.PORT || 4000);
 const isProduction = process.env.NODE_ENV === "production";
 
@@ -33,6 +34,9 @@ if (!clientUrls.every((url) => /^https?:\/\//.test(url) && URL.canParse(url))) {
 }
 if (MONGODB_URI && !/^mongodb(\+srv)?:\/\/[^<>]+$/.test(MONGODB_URI)) {
   problems.push("MONGODB_URI must start with mongodb:// or mongodb+srv:// and have no <placeholder> in it");
+}
+if (STRIPE_SECRET_KEY && !/^(sk|rk)_test_/.test(STRIPE_SECRET_KEY)) {
+  problems.push("STRIPE_SECRET_KEY must be a test key (sk_test_...), so no real money can move");
 }
 if (isProduction && !process.env.CLIENT_URL) problems.push("CLIENT_URL is required in production");
 if (isProduction && !MONGODB_URI) problems.push("MONGODB_URI is required in production");
@@ -55,7 +59,7 @@ async function connectDatabase() {
   await mongoose.connect(MONGODB_URI, { serverSelectionTimeoutMS: 10_000 });
   console.log(`MongoDB connected to "${mongoose.connection.name}"`);
 
-  await Promise.all([Doctor, Slot, Appointment].map((model) => model.createIndexes()));
+  await Promise.all([Doctor, Slot, Appointment, Payment].map((model) => model.createIndexes()));
 
   mongoose.connection.on("disconnected", () => console.warn("MongoDB disconnected"));
   mongoose.connection.on("reconnected", () => console.log("MongoDB reconnected"));
@@ -197,6 +201,7 @@ const appointmentSchema = new mongoose.Schema(
     reason: { type: String, default: "" },
     symptoms: { type: String, default: "" },
     status: { type: String, enum: appointmentStatuses, default: "pending" },
+    payBefore: Date, // an unpaid visit gives its slot back after this
     attendance: { type: String, enum: ["waiting", "arrived", "no-show"], default: "waiting" },
     prescription: prescriptionSchema, // written when the visit is completed
   },
@@ -215,6 +220,28 @@ appointmentSchema.index({ patient: 1, startsAt: -1 });
 appointmentSchema.index({ doctor: 1, status: 1, startsAt: 1 });
 
 const Appointment = mongoose.model("Appointment", appointmentSchema);
+
+/** One for every appointment. It starts "unpaid" at the booking. */
+const paymentSchema = new mongoose.Schema(
+  {
+    appointment: { type: ObjectId, ref: "Appointment", required: true },
+    patient: { type: ObjectId, ref: "User", required: true },
+    doctor: { type: ObjectId, ref: "Doctor", required: true },
+    patientName: { type: String, required: true },
+    doctorName: { type: String, required: true },
+    amount: { type: Number, required: true }, // in BDT
+    status: { type: String, enum: ["unpaid", "paid"], default: "unpaid" },
+    sessionId: String, // the Stripe payment page
+    transactionId: String, // from Stripe, once paid
+    method: String, // e.g. "Visa card", once paid
+    paidAt: Date,
+  },
+  { versionKey: false, autoIndex: false, autoCreate: false, timestamps: true },
+);
+paymentSchema.index({ appointment: 1 }, { unique: true });
+paymentSchema.index({ patient: 1, createdAt: -1 });
+
+const Payment = mongoose.model("Payment", paymentSchema);
 
 // ==================== 3. Helpers ====================
 
@@ -625,6 +652,8 @@ const bookingSchema = z.object({
   symptoms: z.string().trim().max(1000).default(""),
 });
 
+const HOLD_MINUTES = 60; // how long a slot stays reserved without payment
+
 /** Books a slot. It stays "pending" until the patient has paid. */
 app.post("/api/appointments", requireRole("patient"), async (req, res) => {
   const { slotId, startsAt, reason, symptoms } = bookingSchema.parse(req.body);
@@ -685,6 +714,20 @@ app.post("/api/appointments", requireRole("patient"), async (req, res) => {
           fee: free.fee,
           reason,
           symptoms,
+          payBefore: new Date(Date.now() + minutes(HOLD_MINUTES)),
+        },
+      ],
+      { session },
+    );
+    await Payment.create(
+      [
+        {
+          appointment: created._id,
+          patient: patient._id,
+          doctor: doctor._id,
+          patientName: patient.name,
+          doctorName: doctor.name,
+          amount: free.fee,
         },
       ],
       { session },
@@ -692,11 +735,11 @@ app.post("/api/appointments", requireRole("patient"), async (req, res) => {
     return created;
   });
 
-  const { _id, endsAt, mode, fee, status } = appointment;
+  const { _id, endsAt, mode, fee, status, payBefore } = appointment;
   sendResponse(res, {
     status: 201,
     message: "Your time is reserved. Pay to confirm it.",
-    data: { _id, startsAt, endsAt, mode, fee, status, reason, symptoms },
+    data: { _id, startsAt, endsAt, mode, fee, status, payBefore, reason, symptoms },
   });
 });
 
@@ -876,6 +919,80 @@ app.patch("/api/appointments/:id/cancel", requireRole("patient"), async (req, re
     message: "Appointment cancelled",
     data: { _id: cancelled._id, status: cancelled.status },
   });
+});
+
+// ---------- Payments ----------
+
+const stripe = STRIPE_SECRET_KEY ? new Stripe(STRIPE_SECRET_KEY, { timeout: 10_000 }) : null;
+
+/** Sends a question to Stripe. Its error details go to our log, not to the visitor. */
+async function askStripe(question) {
+  if (!stripe) throw new ApiError(503, "Online payment isn't set up yet.");
+  try {
+    return await question(stripe);
+  } catch (error) {
+    console.error("Stripe:", error.message);
+    throw new ApiError(502, "The payment service isn't answering. Please try again in a moment.");
+  }
+}
+
+/** The patient's payment page on Stripe. They enter their card there, so we never see it. */
+app.post("/api/payments/checkout", requireAuth, requireRole("patient"), async (req, res) => {
+  const { appointmentId } = z
+    .object({ appointmentId: z.string().regex(/^[0-9a-f]{24}$/i, "Choose an appointment first.") })
+    .parse(req.body);
+
+  const [appointment, payment] = await Promise.all([
+    Appointment.findOne({ _id: appointmentId, patient: req.user.id }).lean(),
+    Payment.findOne({ appointment: appointmentId, patient: req.user.id }).lean(),
+  ]);
+  if (!appointment || !payment) throw new ApiError(404, "Appointment not found");
+  if (payment.status === "paid") throw new ApiError(409, "This appointment is already paid.");
+  if (appointment.status !== "pending") throw new ApiError(409, "This appointment can't be paid any more.");
+
+  // A page that is still open is used again, so nobody can pay twice from two tabs
+  if (payment.sessionId) {
+    const earlier = await askStripe((api) => api.checkout.sessions.retrieve(payment.sessionId));
+    if (earlier.status === "complete") throw new ApiError(409, "This appointment is already paid.");
+    if (earlier.status === "open") {
+      return sendResponse(res, { message: "Payment page", data: { url: earlier.url } });
+    }
+  }
+
+  // Stripe keeps a page open for at least 30 minutes
+  const expiresAt = Math.ceil(Date.now() / minutes(1) + 31) * 60;
+  const visit = appointment.mode === "online" ? "Online" : "In-person";
+  const session = await askStripe((api) =>
+    api.checkout.sessions.create(
+      {
+        mode: "payment",
+        line_items: [
+          {
+            quantity: 1,
+            price_data: {
+              currency: "bdt",
+              unit_amount: payment.amount * 100, // Stripe counts in poisha
+              product_data: { name: `${visit} visit with ${appointment.doctorName}` },
+            },
+          },
+        ],
+        metadata: { appointment: appointmentId },
+        expires_at: expiresAt,
+        success_url: `${loginSite}/payment/success?session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${loginSite}/payment/cancel?appointment=${appointmentId}`,
+      },
+      // Two clicks at the same moment get the same page
+      { idempotencyKey: `${payment._id}-${payment.sessionId ?? "first"}-${expiresAt}` },
+    ),
+  );
+
+  // The slot stays reserved a little longer than the page, for payments in the last minute
+  const payBefore = new Date(expiresAt * 1000 + minutes(5));
+  await Promise.all([
+    Payment.updateOne({ _id: payment._id }, { sessionId: session.id }),
+    Appointment.updateOne({ _id: appointment._id }, { $max: { payBefore } }),
+  ]);
+  sendResponse(res, { status: 201, message: "Payment page", data: { url: session.url } });
 });
 
 // ---------- Departments and clinics ----------
