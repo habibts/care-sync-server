@@ -1102,7 +1102,10 @@ app.post("/api/payments/checkout", requireAuth, requireRole("patient"), async (r
   // A page that is still open is used again, so nobody can pay twice from two tabs
   if (payment.sessionId) {
     const earlier = await askStripe((api) => api.checkout.sessions.retrieve(payment.sessionId));
-    if (earlier.status === "complete") throw new ApiError(409, "This appointment is already paid.");
+    if (earlier.status === "complete") {
+      await checkPayment(payment); // they paid, but never came back to the website
+      throw new ApiError(409, "This appointment is already paid.");
+    }
     if (earlier.status === "open") {
       return sendResponse(res, { message: "Payment page", data: { url: earlier.url } });
     }
