@@ -116,11 +116,17 @@ The checks are `requireAuth` and `requireRole` in `index.js`.
 | POST | `/api/reviews` | Patient | Reviews a completed visit: `appointmentId`, `rating`, `comment` |
 | GET | `/api/doctors/:id/reviews` | Everyone | The doctor's newest reviews |
 | GET | `/api/analytics/operator` | Doctor | Total revenue, visits per month and average rating |
+| GET | `/api/doctor-profile` | Doctor | The doctor's own profile and its status |
+| PUT | `/api/doctor-profile` | Doctor | Sends the application, or edits an approved profile |
 | GET | `/api/slots` | Doctor | The doctor's own slots |
 | POST | `/api/slots` | Doctor | Adds a slot: `startsAt`, `endsAt`, `fee`, `mode`. Overlapping times are refused |
 | PATCH | `/api/slots/:id` | Doctor | Changes a slot that isn't booked |
 | DELETE | `/api/slots/:id` | Doctor | Removes a slot that isn't booked |
 | GET | `/api/admin/overview` | Admin | Total revenue, users, active appointments and top specialties |
+| GET | `/api/admin/applications` | Admin | Doctors who wait for approval |
+| PATCH | `/api/admin/applications/:id` | Admin | `decision`: `approve`, or `reject` with a `reason` |
+| GET | `/api/admin/doctors` | Admin | Active and suspended doctors |
+| PATCH | `/api/admin/doctors/:id` | Admin | Verified badge, suspend or reactivate |
 
 ### Filters for `/api/doctors`
 

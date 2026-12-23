@@ -129,8 +129,12 @@ const doctorSchema = new mongoose.Schema(
     bio: String,
     languages: [String],
     expertise: [String],
+    // For the admin who checks the application
+    licenseNumber: String,
+    submittedAt: Date,
+    rejectReason: String,
     // Only "active" doctors are shown to visitors
-    status: { type: String, enum: ["pending", "active", "suspended"], default: "pending" },
+    status: { type: String, enum: ["pending", "active", "rejected", "suspended"], default: "pending" },
   },
   { versionKey: false, autoIndex: false, autoCreate: false },
 );
@@ -143,7 +147,15 @@ doctorSchema.index({ user: 1 }, { unique: true, sparse: true });
 const Doctor = mongoose.model("Doctor", doctorSchema);
 
 // Fields of a doctor that visitors never get to see
-const hiddenDoctorFields = { user: 0, status: 0, slotChanges: 0, ratingTotal: 0 };
+const hiddenDoctorFields = {
+  user: 0,
+  status: 0,
+  slotChanges: 0,
+  ratingTotal: 0,
+  licenseNumber: 0,
+  submittedAt: 0,
+  rejectReason: 0,
+};
 
 /** A time a doctor has opened for booking */
 const slotSchema = new mongoose.Schema(
@@ -377,6 +389,7 @@ async function requireDoctor(req, _res, next) {
   const doctor = await Doctor.findOne({ user: req.user.id }).lean();
   if (!doctor) throw new ApiError(403, "Your doctor profile isn't set up yet.");
   if (doctor.status === "pending") throw new ApiError(403, "Your doctor profile is waiting for approval.");
+  if (doctor.status === "rejected") throw new ApiError(403, "Your application wasn't approved yet.");
   if (doctor.status === "suspended") throw new ApiError(403, "Your doctor profile is suspended.");
   req.doctor = doctor;
   next();
@@ -1356,6 +1369,177 @@ app.get("/api/admin/overview", async (_req, res) => {
       topSpecialties,
     },
   });
+});
+
+// ---------- Doctor applications ----------
+
+const httpsUrl = z.url({ protocol: /^https$/, error: "Use a full link that starts with https://" }).max(500);
+const textList = (most) => z.array(z.string().trim().min(1).max(80)).min(1).max(most);
+
+const doctorProfileSchema = z.object({
+  specialization: z.string().trim().min(3).max(80),
+  department: z.string().max(60), // slug
+  qualifications: textList(10),
+  experienceYears: z.number().int().min(0).max(70),
+  licenseNumber: z.string().trim().min(4).max(40),
+  clinicName: z.string().trim().min(3).max(100),
+  city: z.string().trim().min(2).max(40),
+  consultationFee: z.number().int().min(100).max(20_000),
+  modes: z.array(z.enum(visitModes)).min(1).max(2),
+  bio: z.string().trim().min(20).max(1000),
+  languages: textList(8),
+  expertise: textList(12),
+  image: httpsUrl.optional(), // the account's photo is used without one
+});
+
+/** The logged-in doctor's own profile with its status, or null before they apply */
+app.get("/api/doctor-profile", requireAuth, requireRole("operator"), async (req, res) => {
+  const doctor = await Doctor.findOne({ user: req.user.id })
+    .select({ user: 0, slotChanges: 0, ratingTotal: 0 })
+    .lean();
+  sendResponse(res, { message: "Your doctor profile", data: doctor });
+});
+
+/** Sends the application, sends it again after a rejection, or edits an approved profile */
+app.put("/api/doctor-profile", requireAuth, requireRole("operator"), async (req, res) => {
+  const { department: slug, clinicName, licenseNumber, ...values } = doctorProfileSchema.parse(req.body);
+
+  const [user, department, current] = await Promise.all([
+    User.findById(req.user.id).lean(),
+    Department.findOne({ slug }).lean(),
+    Doctor.findOne({ user: req.user.id }).lean(),
+  ]);
+  if (!user) throw new ApiError(401, "This account no longer exists.");
+  if (current?.status === "suspended") throw new ApiError(403, "Your doctor profile is suspended.");
+  if (!department) {
+    const errors = [{ field: "department", message: "Choose a department from the list." }];
+    throw new ApiError(400, "Please check the information you sent.", errors);
+  }
+  const image = values.image ?? current?.image ?? user.image;
+  if (!image) {
+    const errors = [{ field: "image", message: "Add a photo, so patients can recognize you." }];
+    throw new ApiError(400, "Please check the information you sent.", errors);
+  }
+
+  const profile = { ...values, image, clinic: { name: clinicName } };
+  const application = {
+    ...profile,
+    name: user.name,
+    department: { name: department.name, slug: department.slug },
+    licenseNumber,
+    submittedAt: new Date(),
+    status: "pending",
+  };
+
+  if (!current) {
+    await Doctor.create({ ...application, user: user._id });
+  } else if (current.status === "active") {
+    // An admin has checked these, so an approved doctor can't change them alone
+    const { specialization: _s, qualifications: _q, experienceYears: _e, ...everyday } = profile;
+    await Doctor.updateOne({ _id: current._id, status: "active" }, everyday);
+  } else {
+    await Doctor.updateOne(
+      { _id: current._id, status: { $in: ["pending", "rejected"] } },
+      { $set: application, $unset: { rejectReason: 1 } },
+    );
+  }
+  const isActive = current?.status === "active";
+  sendResponse(res, {
+    status: current ? 200 : 201,
+    message: isActive ? "Profile updated" : "Your application is sent. An admin will check it.",
+    data: { status: isActive ? "active" : "pending" },
+  });
+});
+
+/** Doctors who wait for approval, newest first */
+app.get("/api/admin/applications", async (_req, res) => {
+  const doctors = await Doctor.find({ status: "pending" })
+    .sort({ submittedAt: -1 })
+    .populate({ path: "user", select: "email phone" })
+    .lean();
+  sendResponse(res, {
+    message: "Applications",
+    data: doctors.map((doctor) => ({
+      _id: doctor._id,
+      name: doctor.name,
+      image: doctor.image,
+      email: doctor.user?.email ?? null,
+      phone: doctor.user?.phone ?? null,
+      specialization: doctor.specialization,
+      department: doctor.department.name,
+      qualifications: doctor.qualifications,
+      experienceYears: doctor.experienceYears,
+      clinicName: doctor.clinic.name,
+      city: doctor.city,
+      licenseNumber: doctor.licenseNumber ?? null,
+      submittedAt: doctor.submittedAt ?? null,
+    })),
+  });
+});
+
+const decisionSchema = z.discriminatedUnion("decision", [
+  z.object({ decision: z.literal("approve") }),
+  z.object({
+    decision: z.literal("reject"),
+    reason: z.string().trim().min(10, "Tell the doctor what to fix.").max(500),
+  }),
+]);
+
+/** Approves or rejects an application. An approved doctor is listed right away, with the badge. */
+app.patch("/api/admin/applications/:id", async (req, res) => {
+  const { decision, reason } = decisionSchema.parse(req.body);
+  const change =
+    decision === "approve"
+      ? { status: "active", isVerifiedBadge: true }
+      : { status: "rejected", rejectReason: reason };
+
+  const doctor = await Doctor.findOneAndUpdate({ _id: req.params.id, status: "pending" }, change, {
+    returnDocument: "after",
+  }).lean();
+  if (!doctor) throw new ApiError(404, "This application isn't waiting any more.");
+  sendResponse(res, {
+    message: decision === "approve" ? "Doctor approved" : "Application rejected",
+    data: { _id: doctor._id, status: doctor.status },
+  });
+});
+
+/** Every approved doctor, suspended ones too */
+app.get("/api/admin/doctors", async (_req, res) => {
+  const doctors = await Doctor.find({ status: { $in: ["active", "suspended"] } }).sort({ name: 1 }).lean();
+  sendResponse(res, {
+    message: "Doctors",
+    data: doctors.map(({ _id, name, image, specialization, clinic, city, isVerifiedBadge, status }) => ({
+      _id,
+      name,
+      image,
+      specialization,
+      clinicName: clinic.name,
+      city,
+      isVerifiedBadge,
+      status,
+    })),
+  });
+});
+
+const managedDoctorSchema = z
+  .object({
+    isVerifiedBadge: z.boolean().optional(),
+    status: z.enum(["active", "suspended"]).optional(),
+  })
+  .refine((change) => Object.keys(change).length > 0, "Send the badge or the status.");
+
+/** Turns the verified badge on or off, suspends a doctor or brings them back */
+app.patch("/api/admin/doctors/:id", async (req, res) => {
+  const change = managedDoctorSchema.parse(req.body);
+  const doctor = await Doctor.findOneAndUpdate(
+    { _id: req.params.id, status: { $in: ["active", "suspended"] } },
+    change,
+    { returnDocument: "after" },
+  ).lean();
+  if (!doctor) throw new ApiError(404, "Doctor not found");
+
+  const { _id, isVerifiedBadge, status } = doctor;
+  sendResponse(res, { message: "Doctor updated", data: { _id, isVerifiedBadge, status } });
 });
 
 // ---------- Departments and clinics ----------
