@@ -385,6 +385,17 @@ app.use(
   }),
 );
 
+// Before answering, at most once a minute, unpaid visits give their slots back. A timer can't do
+// this, because hosting sites like Vercel pause the server between requests.
+let nextCleanUp = 0;
+app.use(async (_req, _res, next) => {
+  if (mongoose.connection.readyState === mongoose.ConnectionStates.connected && Date.now() >= nextCleanUp) {
+    nextCleanUp = Date.now() + minutes(1);
+    await cancelUnpaid().catch((error) => console.error("Cancelling unpaid visits:", error.message));
+  }
+  next();
+});
+
 // The website handles login and signs the tokens with a private key that only it can use.
 // Here we only need its public keys, which jose downloads once and remembers.
 const loginSite = clientUrls[0];
@@ -1275,7 +1286,7 @@ async function cancelUnpaid() {
       if (payment?.sessionId && stripe) await checkPayment(payment);
       await cancelPending({ _id });
     } catch (error) {
-      console.error(`Could not cancel unpaid visit ${_id}:`, error.message); // tried again next minute
+      console.error(`Could not cancel unpaid visit ${_id}:`, error.message); // tried again in a minute
     }
   }
 }
@@ -2545,13 +2556,6 @@ const server = app.listen(PORT, (error) => {
   }
   console.log(`CareSync API is running at http://localhost:${PORT}/api/health`);
 });
-
-// Look for unpaid visits now and then every minute
-const cleanUp = () => cancelUnpaid().catch((error) => console.error("Cancelling unpaid visits:", error.message));
-if (MONGODB_URI) {
-  cleanUp();
-  setInterval(cleanUp, minutes(1));
-}
 
 /** Finishes the requests in progress before the server stops, e.g. during a new deployment */
 function shutDown() {
