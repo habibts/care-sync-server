@@ -33,6 +33,7 @@ You need Node.js 22.18 or newer.
 | `CLIENT_URL` | In production | Website that may call the API; separate several with commas. The first one handles login |
 | `MONGODB_URI` | In production | MongoDB Atlas connection string |
 | `STRIPE_SECRET_KEY` | For payments | Stripe secret key in test mode, starts with `sk_test_` |
+| `STRIPE_WEBHOOK_SECRET` | No | Lets Stripe report payments itself, starts with `whsec_` |
 
 ## Commands
 
@@ -108,6 +109,10 @@ The checks are `requireAuth` and `requireRole` in `index.js`.
 | PATCH | `/api/appointments/:id` | Doctor | Marks the attendance, or starts the visit |
 | POST | `/api/appointments/:id/prescription` | Doctor | Saves `medicines` and `advice`, and completes the visit |
 | POST | `/api/payments/checkout` | Patient | Opens the Stripe payment page for an `appointmentId` |
+| POST | `/api/payments/confirm` | Patient | Checks with Stripe if a `sessionId` is paid, and confirms the appointment |
+| POST | `/api/payments/webhook` | Stripe | Stripe reports a finished payment here |
+| GET | `/api/payments/me` | Patient | The patient's own payments |
+| GET | `/api/payments/:id` | Patient | One of their own payments, for the receipt |
 | GET | `/api/slots` | Doctor | The doctor's own slots |
 | POST | `/api/slots` | Doctor | Adds a slot: `startsAt`, `endsAt`, `fee`, `mode`. Overlapping times are refused |
 | PATCH | `/api/slots/:id` | Doctor | Changes a slot that isn't booked |

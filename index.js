@@ -17,7 +17,7 @@ import { z } from "zod";
 // On your computer the settings come from .env; on the hosting site they are already set
 if (existsSync(".env")) process.loadEnvFile(".env");
 
-const { MONGODB_URI, STRIPE_SECRET_KEY } = process.env;
+const { MONGODB_URI, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET } = process.env;
 const PORT = Number(process.env.PORT || 4000);
 const isProduction = process.env.NODE_ENV === "production";
 
@@ -290,7 +290,15 @@ const app = express();
 // The order matters: every request passes through these from top to bottom
 app.use(helmet());
 app.use(cors({ origin: clientUrls }));
-app.use(express.json({ limit: "100kb" }));
+app.use(
+  express.json({
+    limit: "100kb",
+    // Stripe signs its messages letter by letter, so that route needs the original text
+    verify: (req, _res, text) => {
+      if (req.originalUrl === "/api/payments/webhook") req.rawBody = text;
+    },
+  }),
+);
 
 // The website handles login and signs the tokens with a private key that only it can use.
 // Here we only need its public keys, which jose downloads once and remembers.
@@ -910,6 +918,10 @@ function cancelPending(filter) {
 
 app.patch("/api/appointments/:id/cancel", requireRole("patient"), async (req, res) => {
   const own = { _id: req.params.id, patient: req.user.id };
+  // Close the payment page first, so nobody can pay for a cancelled visit in another tab
+  const payment = await Payment.findOne({ appointment: own._id, patient: own.patient }).lean();
+  if (payment?.status === "unpaid" && payment.sessionId) await closePaymentPage(payment);
+
   const cancelled = await cancelPending(own);
   if (!cancelled) {
     if (!(await Appointment.exists(own))) throw new ApiError(404, "Appointment not found");
@@ -994,6 +1006,129 @@ app.post("/api/payments/checkout", requireAuth, requireRole("patient"), async (r
   ]);
   sendResponse(res, { status: 201, message: "Payment page", data: { url: session.url } });
 });
+
+/**
+ * Asks Stripe whether this payment is done. If so, saves it and confirms the appointment.
+ * It can run twice for the same payment (website and webhook), and the second time changes nothing.
+ */
+async function checkPayment(payment) {
+  if (payment.status === "paid") return payment;
+
+  const session = await askStripe((api) =>
+    api.checkout.sessions.retrieve(payment.sessionId, { expand: ["payment_intent.latest_charge"] }),
+  );
+  if (session.payment_status !== "paid") return payment;
+
+  const intent = session.payment_intent;
+  const brand = intent?.latest_charge?.payment_method_details?.card?.brand;
+  return mongoose.connection.transaction(async (dbSession) => {
+    const visit = await Appointment.updateOne(
+      { _id: payment.appointment, status: "pending" },
+      { status: "confirmed" },
+      { session: dbSession },
+    );
+    const paid = await Payment.findOneAndUpdate(
+      { _id: payment._id, status: "unpaid" },
+      {
+        status: "paid",
+        transactionId: intent?.id ?? session.id,
+        method: brand ? `${brand[0].toUpperCase()}${brand.slice(1)} card` : "Card",
+        paidAt: new Date(),
+      },
+      { session: dbSession, returnDocument: "after" },
+    ).lean();
+    if (paid && visit.modifiedCount === 0) {
+      console.error(`Payment ${paid._id} is for an appointment that isn't pending. Please refund it.`);
+    }
+    return paid ?? { ...payment, status: "paid" };
+  });
+}
+
+/** Closes an open Stripe page. If the patient has just paid there, the payment is saved instead. */
+async function closePaymentPage(payment) {
+  const session = await askStripe((api) => api.checkout.sessions.retrieve(payment.sessionId));
+  if (session.status === "open") {
+    // Fails if they pay at this very moment. checkPayment() below then finds the payment.
+    await stripe.checkout.sessions.expire(payment.sessionId).catch(() => {});
+  }
+  if (session.status !== "expired") await checkPayment(payment);
+}
+
+/** The website calls this when Stripe sends the patient back to /payment/success */
+app.post("/api/payments/confirm", requireAuth, requireRole("patient"), async (req, res) => {
+  const { sessionId } = z.object({ sessionId: z.string().min(1).max(200) }).parse(req.body);
+  const payment = await Payment.findOne({ sessionId, patient: req.user.id }).lean();
+  if (!payment) throw new ApiError(404, "Payment not found");
+
+  const { _id, appointment, status, amount, transactionId, method } = await checkPayment(payment);
+  sendResponse(res, {
+    message: status === "paid" ? "Payment received" : "This payment isn't finished yet",
+    data: { _id, appointment, status, amount, transactionId, method },
+  });
+});
+
+/** Stripe calls this itself, so a payment also counts if the patient closes the browser */
+app.post("/api/payments/webhook", async (req, res) => {
+  if (!stripe || !STRIPE_WEBHOOK_SECRET) throw new ApiError(503, "The webhook isn't set up yet.");
+
+  let event;
+  try {
+    // Only Stripe knows the secret, so nobody else can report a payment
+    const signature = req.headers["stripe-signature"] ?? "";
+    event = stripe.webhooks.constructEvent(req.rawBody ?? "", signature, STRIPE_WEBHOOK_SECRET);
+  } catch {
+    throw new ApiError(400, "This message isn't from Stripe.");
+  }
+
+  if (event.type === "checkout.session.completed") {
+    const payment = await Payment.findOne({ sessionId: event.data.object.id }).lean();
+    if (payment) await checkPayment(payment);
+  }
+  sendResponse(res, { message: "Received", data: null });
+});
+
+const paymentFields = "appointment amount status transactionId method paidAt createdAt";
+const paidVisit = {
+  path: "appointment",
+  select: "doctor startsAt endsAt mode status reason",
+  populate: doctorCard,
+};
+
+/** The patient's payments, newest first. Unpaid ones of cancelled visits are left out. */
+app.get("/api/payments/me", requireAuth, requireRole("patient"), async (req, res) => {
+  const payments = await Payment.find({ patient: req.user.id })
+    .select(paymentFields)
+    .sort({ createdAt: -1 })
+    .populate(paidVisit)
+    .lean();
+  const isShown = ({ status, appointment }) => status === "paid" || appointment?.status === "pending";
+  sendResponse(res, { message: "Your payments", data: payments.filter(isShown) });
+});
+
+/** One of the patient's own payments, for the receipt */
+app.get("/api/payments/:id", requireAuth, requireRole("patient"), async (req, res) => {
+  const payment = await Payment.findOne({ _id: req.params.id, patient: req.user.id })
+    .select(paymentFields)
+    .populate(paidVisit)
+    .lean();
+  if (!payment) throw new ApiError(404, "Payment not found");
+  sendResponse(res, { message: "Your payment", data: payment });
+});
+
+/** Gives the slots of visits that weren't paid in time back to other patients */
+async function cancelUnpaid() {
+  const late = await Appointment.find({ status: "pending", payBefore: { $lt: new Date() } }).lean();
+  for (const { _id } of late) {
+    try {
+      const payment = await Payment.findOne({ appointment: _id }).lean();
+      // One last look, in case they paid but never came back to the website
+      if (payment?.sessionId && stripe) await checkPayment(payment);
+      await cancelPending({ _id });
+    } catch (error) {
+      console.error(`Could not cancel unpaid visit ${_id}:`, error.message); // tried again next minute
+    }
+  }
+}
 
 // ---------- Departments and clinics ----------
 
@@ -1232,6 +1367,13 @@ const server = app.listen(PORT, (error) => {
   }
   console.log(`CareSync API is running at http://localhost:${PORT}/api/health`);
 });
+
+// Look for unpaid visits now and then every minute
+const cleanUp = () => cancelUnpaid().catch((error) => console.error("Cancelling unpaid visits:", error.message));
+if (MONGODB_URI) {
+  cleanUp();
+  setInterval(cleanUp, minutes(1));
+}
 
 /** Finishes the requests in progress before the server stops, e.g. during a new deployment */
 function shutDown() {
