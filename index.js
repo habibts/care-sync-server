@@ -887,7 +887,8 @@ app.post("/api/appointments", requireRole("patient"), async (req, res) => {
   });
 });
 
-const patientFields = "doctor startsAt endsAt mode fee status reason symptoms prescription attachment isReviewed createdAt";
+const patientFields =
+  "doctor startsAt endsAt mode fee status payBefore reason symptoms prescription attachment isReviewed createdAt";
 const doctorCard = { path: "doctor", select: hiddenDoctorFields };
 
 /** The patient's own appointments: coming ones first (soonest on top), then earlier ones (newest on top) */
