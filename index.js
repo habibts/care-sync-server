@@ -1550,6 +1550,8 @@ const doctorProfileSchema = z.object({
   image: httpsUrl.optional(), // the account's photo is used without one
 });
 
+const suspended = () => new ApiError(403, "Your doctor profile is suspended.");
+
 /** The logged-in doctor's own profile with its status, or null before they apply */
 app.get("/api/doctor-profile", requireAuth, requireRole("operator"), async (req, res) => {
   const doctor = await Doctor.findOne({ user: req.user.id })
@@ -1558,7 +1560,7 @@ app.get("/api/doctor-profile", requireAuth, requireRole("operator"), async (req,
   sendResponse(res, { message: "Your doctor profile", data: doctor });
 });
 
-/** Sends the application, sends it again after a rejection, or edits an approved profile */
+/** Sends the application, or sends it again after a rejection */
 app.put("/api/doctor-profile", requireAuth, requireRole("operator"), async (req, res) => {
   const { department: slug, clinicName, licenseNumber, ...values } = doctorProfileSchema.parse(req.body);
 
@@ -1568,12 +1570,13 @@ app.put("/api/doctor-profile", requireAuth, requireRole("operator"), async (req,
     Doctor.findOne({ user: req.user.id }).lean(),
   ]);
   if (!user) throw new ApiError(401, "This account no longer exists.");
-  if (current?.status === "suspended") throw new ApiError(403, "Your doctor profile is suspended.");
+  if (current?.status === "suspended") throw suspended();
+  if (current?.status === "active") throw new ApiError(409, "Your application has already been approved.");
   if (!department) {
     const errors = [{ field: "department", message: "Choose a department from the list." }];
     throw new ApiError(400, "Please check the information you sent.", errors);
   }
-  if (current?.status !== "active" && !(await Document.exists({ owner: user._id, kind: "license" }))) {
+  if (!(await Document.exists({ owner: user._id, kind: "license" }))) {
     const errors = [{ field: "license", message: "Add your medical license, so an admin can check it." }];
     throw new ApiError(400, "Please check the information you sent.", errors);
   }
@@ -1583,9 +1586,10 @@ app.put("/api/doctor-profile", requireAuth, requireRole("operator"), async (req,
     throw new ApiError(400, "Please check the information you sent.", errors);
   }
 
-  const profile = { ...values, image, clinic: { name: clinicName } };
   const application = {
-    ...profile,
+    ...values,
+    image,
+    clinic: { name: clinicName },
     name: user.name,
     department: { name: department.name, slug: department.slug },
     licenseNumber,
@@ -1593,24 +1597,59 @@ app.put("/api/doctor-profile", requireAuth, requireRole("operator"), async (req,
     status: "pending",
   };
 
-  if (!current) {
-    await Doctor.create({ ...application, user: user._id });
-  } else if (current.status === "active") {
-    // An admin has checked these, so an approved doctor can't change them alone
-    const { specialization: _s, qualifications: _q, experienceYears: _e, ...everyday } = profile;
-    await Doctor.updateOne({ _id: current._id, status: "active" }, everyday);
-  } else {
-    await Doctor.updateOne(
+  if (current) {
+    const { matchedCount } = await Doctor.updateOne(
       { _id: current._id, status: { $in: ["pending", "rejected"] } },
       { $set: application, $unset: { rejectReason: 1 } },
     );
+    if (matchedCount === 0) throw new ApiError(409, "Your application has already been approved.");
+  } else {
+    await Doctor.create({ ...application, user: user._id });
   }
-  const isActive = current?.status === "active";
   sendResponse(res, {
     status: current ? 200 : 201,
-    message: isActive ? "Profile updated" : "Your application is sent. An admin will check it.",
-    data: { status: isActive ? "active" : "pending" },
+    message: "Your application is sent. An admin will check it.",
+    data: { status: "pending" },
   });
+});
+
+// An admin has checked the name, specialty, qualifications and license, so those aren't here
+const everydayProfileSchema = doctorProfileSchema
+  .pick({
+    clinicName: true,
+    city: true,
+    consultationFee: true,
+    modes: true,
+    bio: true,
+    languages: true,
+    expertise: true,
+  })
+  .partial();
+
+/** What an approved doctor can change alone. Fields that aren't sent stay the same. */
+app.patch("/api/doctor-profile", requireAuth, requireRole("operator"), async (req, res) => {
+  const { clinicName, ...values } = everydayProfileSchema.parse(req.body);
+  if (clinicName) values["clinic.name"] = clinicName;
+
+  if (values.modes) {
+    // Otherwise patients could still book a kind of visit the doctor has stopped
+    const own = await Doctor.findOne({ user: req.user.id, status: "active" }).lean();
+    const left = own && (await Slot.findOne({ doctor: own._id, ...isOpen(), mode: { $nin: values.modes } }).lean());
+    if (left) {
+      throw new ApiError(409, `You still have open ${left.mode} slots. Remove them from your schedule first.`);
+    }
+  }
+
+  const doctor = await Doctor.findOneAndUpdate({ user: req.user.id, status: "active" }, values, {
+    returnDocument: "after",
+  })
+    .select({ user: 0, slotChanges: 0, ratingTotal: 0 })
+    .lean();
+  if (!doctor) {
+    if (await Doctor.exists({ user: req.user.id, status: "suspended" })) throw suspended();
+    throw new ApiError(403, "You can do this once an admin has approved your application.");
+  }
+  sendResponse(res, { message: "Profile updated", data: doctor });
 });
 
 /** Doctors who wait for approval, newest first */
