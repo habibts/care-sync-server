@@ -452,11 +452,43 @@ app.get("/api/users/me", requireAuth, async (req, res) => {
   // The token can live a few minutes longer than a deleted account
   if (!user) throw new ApiError(401, "This account no longer exists.");
 
-  const { _id, name, email, image, role } = user;
-  sendResponse(res, {
-    message: "Your account",
-    data: { id: _id, name, email, image: image ?? null, role },
-  });
+  sendResponse(res, { message: "Your account", data: accountOf(user) });
+});
+
+/** What people see of their own account. Empty details are null. */
+function accountOf({ _id, name, email, image, role, phone, dateOfBirth, gender, city, bio }) {
+  const details = { image, phone, dateOfBirth, gender, city, bio };
+  for (const key of Object.keys(details)) details[key] ??= null;
+  return { id: _id, name, email, role, ...details };
+}
+
+/** An empty text or null clears a detail */
+const clearable = (type) => z.preprocess((value) => (value === "" ? null : value), type.nullable().optional());
+
+const accountSchema = z.object({
+  name: z.string().trim().min(2, "Enter your full name.").max(80).optional(),
+  phone: clearable(
+    z
+      .string()
+      .transform((phone) => phone.replace(/[\s-]/g, ""))
+      .pipe(z.string().regex(/^(\+?880|0)1[3-9]\d{8}$/, "Enter a Bangladeshi mobile number.")),
+  ),
+  dateOfBirth: clearable(
+    z.iso
+      .date("Enter a valid date.")
+      .refine((date) => date >= "1900-01-01" && new Date(date) <= new Date(), "Enter a valid date of birth."),
+  ),
+  gender: clearable(z.enum(["female", "male", "other"])),
+  city: clearable(z.string().trim().max(40)),
+  bio: clearable(z.string().trim().max(300)),
+});
+
+/** Changes the person's own details. Email and role can't be changed here. */
+app.patch("/api/users/me", requireAuth, async (req, res) => {
+  const values = accountSchema.parse(req.body);
+  const user = await User.findByIdAndUpdate(req.user.id, values, { returnDocument: "after" }).lean();
+  if (!user) throw new ApiError(401, "This account no longer exists.");
+  sendResponse(res, { message: "Profile saved", data: accountOf(user) });
 });
 
 // ---------- Doctors ----------

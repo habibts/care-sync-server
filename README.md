@@ -103,6 +103,7 @@ The checks are `requireAuth` and `requireRole` in `index.js`.
 | GET | `/api/departments` | Everyone | Departments with their number of doctors, lowest fee and cities |
 | GET | `/api/clinics` | Everyone | Clinics where the doctors work |
 | GET | `/api/users/me` | Logged in | The person's own account |
+| PATCH | `/api/users/me` | Logged in | Changes their name, phone, date of birth, gender, city and bio |
 | POST | `/api/appointments` | Patient | Books a slot: `slotId`, `startsAt`, `reason`, `symptoms`. A taken time answers 409 |
 | GET | `/api/appointments/me` | Patient | The patient's own appointments |
 | GET | `/api/appointments/:id` | Patient | One of their own appointments |
