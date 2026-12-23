@@ -496,8 +496,9 @@ try {
   process.exit(1);
 }
 
-// "npm run seed" fills an empty database with starter departments and doctors, then stops.
-// It never changes what is already there, except the open times of the starter doctors.
+// "npm run seed" fills an empty database with starter departments, doctors and slots, then stops.
+// It never changes what is already there, except the next open time of the starter doctors.
+// Run it again later to add slots for the days that have come since.
 if (process.argv.includes("--seed")) {
   if (!MONGODB_URI) {
     console.error("Add MONGODB_URI to .env first.");
@@ -528,7 +529,42 @@ if (process.argv.includes("--seed")) {
       },
     })),
   );
-  console.log(`Added ${departments.upsertedCount} departments and ${doctors.upsertedCount} doctors.`);
+
+  // Each starter doctor sees four patients a day, half an hour each, from the time in "opensIn"
+  const DAYS = 14;
+  const SLOTS_PER_DAY = 4;
+  const HALF_HOUR = 30 * 60 * 1000;
+
+  const ids = starter.doctors.map(({ _id }) => _id);
+  const [profiles, existing] = await Promise.all([
+    Doctor.find({ _id: { $in: ids } }).lean(),
+    Slot.find({ doctor: { $in: ids }, endsAt: { $gt: new Date() } }).lean(),
+  ]);
+
+  const newSlots = profiles.flatMap((doctor) => {
+    const { opensIn } = starter.doctors.find(({ _id }) => _id === String(doctor._id));
+    const own = existing.filter((slot) => slot.doctor.equals(doctor._id));
+
+    return Array.from({ length: DAYS * SLOTS_PER_DAY }, (_, index) => {
+      const day = toDate({ ...opensIn, days: opensIn.days + Math.floor(index / SLOTS_PER_DAY) });
+      const startsAt = new Date(day.getTime() + (index % SLOTS_PER_DAY) * HALF_HOUR);
+      return {
+        doctor: doctor._id,
+        doctorName: doctor.name,
+        clinicName: doctor.clinic.name,
+        startsAt,
+        endsAt: new Date(startsAt.getTime() + HALF_HOUR),
+        fee: doctor.consultationFee,
+        mode: doctor.modes[index % doctor.modes.length],
+      };
+      // Leave out times that are already taken by a slot in the database
+    }).filter((slot) => !own.some((old) => slot.startsAt < old.endsAt && slot.endsAt > old.startsAt));
+  });
+  await Slot.insertMany(newSlots);
+
+  console.log(
+    `Added ${departments.upsertedCount} departments, ${doctors.upsertedCount} doctors and ${newSlots.length} slots.`,
+  );
   await mongoose.disconnect();
   process.exit(0);
 }
