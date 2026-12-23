@@ -76,6 +76,7 @@ const User = mongoose.model(
       email: { type: String, required: true },
       image: String,
       role: { type: String, enum: roles, required: true },
+      createdAt: Date,
       // Filled in on the profile page
       phone: String,
       dateOfBirth: String, // "YYYY-MM-DD"
@@ -1540,6 +1541,116 @@ app.patch("/api/admin/doctors/:id", async (req, res) => {
 
   const { _id, isVerifiedBadge, status } = doctor;
   sendResponse(res, { message: "Doctor updated", data: { _id, isVerifiedBadge, status } });
+});
+
+// ---------- Admin lists ----------
+
+const adminListSchema = z.object({
+  search: z.string().trim().max(80).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+});
+
+/** Finds one page of a list, newest first, with the numbers for the page buttons */
+async function findAdminPage(model, filter, { page, limit }) {
+  const [total, rows] = await Promise.all([
+    model.countDocuments(filter),
+    model
+      .find(filter)
+      .sort({ createdAt: -1, _id: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .lean(),
+  ]);
+  return { rows, meta: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) } };
+}
+
+/** Matches the search text in any of these fields */
+const searchIn = (text, ...fields) =>
+  text ? { $or: fields.map((field) => ({ [field]: containsText(text) })) } : {};
+
+app.get("/api/admin/users", async (req, res) => {
+  const { role, search, ...paging } = adminListSchema
+    .extend({ role: z.enum(roles).optional() })
+    .parse(withoutEmpty(req.query));
+  const filter = { ...(role && { role }), ...searchIn(search, "name", "email") };
+
+  const { rows, meta } = await findAdminPage(User, filter, paging);
+  sendResponse(res, {
+    message: "Users",
+    data: rows.map(({ _id, name, email, image, role: theirRole, createdAt }) => ({
+      id: _id,
+      name,
+      email,
+      image: image ?? null,
+      role: theirRole,
+      joinedAt: createdAt,
+    })),
+    meta,
+  });
+});
+
+/** Changes someone's role. Admins can't change their own, so there is always at least one left. */
+app.patch("/api/admin/users/:id/role", async (req, res) => {
+  const { role } = z.object({ role: z.enum(roles) }).parse(req.body);
+  if (req.params.id === req.user.id) throw new ApiError(409, "You can't change your own role.");
+
+  const user = await User.findOneAndUpdate({ _id: req.params.id }, { role }, { returnDocument: "after" }).lean();
+  if (!user) throw new ApiError(404, "User not found");
+  // Someone who is no doctor any more shouldn't get new bookings
+  if (role !== "operator") {
+    await Doctor.updateOne({ user: user._id, status: "active" }, { status: "suspended" });
+  }
+  sendResponse(res, { message: "Role changed", data: { id: user._id, role: user.role } });
+});
+
+app.get("/api/admin/appointments", async (req, res) => {
+  const { status, search, ...paging } = adminListSchema
+    .extend({ status: z.enum(["active", ...appointmentStatuses]).optional() })
+    .parse(withoutEmpty(req.query));
+  const filter = searchIn(search, "patientName", "doctorName");
+  if (status) filter.status = status === "active" ? { $in: ["pending", "confirmed", "in-progress"] } : status;
+
+  const { rows, meta } = await findAdminPage(Appointment, filter, paging);
+  sendResponse(res, {
+    message: "Appointments",
+    // No symptoms or prescriptions: those are between the patient and the doctor
+    data: rows.map(({ _id, patientName, doctorName, startsAt, mode, status: current }) => ({
+      _id,
+      patientName,
+      doctorName,
+      startsAt,
+      mode,
+      status: current,
+    })),
+    meta,
+  });
+});
+
+/** Every payment, for the transaction audit */
+app.get("/api/admin/payments", async (req, res) => {
+  const { status, search, ...paging } = adminListSchema
+    .extend({ status: z.enum(["paid", "unpaid"]).optional() })
+    .parse(withoutEmpty(req.query));
+  const filter = { ...(status && { status }), ...searchIn(search, "patientName", "doctorName", "transactionId") };
+
+  const { rows, meta } = await findAdminPage(Payment, filter, paging);
+  sendResponse(res, {
+    message: "Payments",
+    data: rows.map((payment) => ({
+      _id: payment._id,
+      appointmentId: payment.appointment,
+      patientName: payment.patientName,
+      doctorName: payment.doctorName,
+      amount: payment.amount,
+      status: payment.status,
+      createdAt: payment.createdAt,
+      method: payment.method,
+      transactionId: payment.transactionId,
+      paidAt: payment.paidAt,
+    })),
+    meta,
+  });
 });
 
 // ---------- Departments and clinics ----------

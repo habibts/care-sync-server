@@ -127,6 +127,10 @@ The checks are `requireAuth` and `requireRole` in `index.js`.
 | PATCH | `/api/admin/applications/:id` | Admin | `decision`: `approve`, or `reject` with a `reason` |
 | GET | `/api/admin/doctors` | Admin | Active and suspended doctors |
 | PATCH | `/api/admin/doctors/:id` | Admin | Verified badge, suspend or reactivate |
+| GET | `/api/admin/users` | Admin | All users. Filters: `role`, `search`, `page`, `limit` |
+| PATCH | `/api/admin/users/:id/role` | Admin | Changes someone else's role |
+| GET | `/api/admin/appointments` | Admin | All appointments. Filters: `status` (also `active`), `search`, `page`, `limit` |
+| GET | `/api/admin/payments` | Admin | All payments. Filters: `status`, `search`, `page`, `limit` |
 
 ### Filters for `/api/doctors`
 
