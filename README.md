@@ -38,6 +38,16 @@ You need Node.js 22.18 or newer.
 | `GEMINI_MODEL` | No | Gemini model, `gemini-3.5-flash-lite` if empty |
 | `IMGBB_API_KEY` | For photos | Key from api.imgbb.com |
 
+## Put it online with Vercel
+
+1. In MongoDB Atlas, under Network Access, allow `0.0.0.0/0`, because Vercel has no fixed address
+2. Import this repository in Vercel. It finds Express in `index.js` by itself, so no build settings are needed
+3. Add the settings above, without `PORT` and `NODE_ENV`. `CLIENT_URL` is the address of the website
+4. Open `/api/health`. It should say that the database is connected
+5. Optional: in Stripe, add the webhook `https://<this API>/api/payments/webhook` with the event `checkout.session.completed`, save its secret as `STRIPE_WEBHOOK_SECRET` and deploy again
+
+The starter doctors have open times for 14 days. Run `npm run seed` on your computer again to add more.
+
 ## Commands
 
 | Command | What it does |
