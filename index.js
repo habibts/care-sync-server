@@ -172,6 +172,14 @@ const Slot = mongoose.model("Slot", slotSchema);
 const { ObjectId } = mongoose.Schema.Types;
 const appointmentStatuses = ["pending", "confirmed", "in-progress", "completed", "cancelled"];
 
+const prescriptionSchema = new mongoose.Schema(
+  {
+    medicines: [{ _id: false, name: String, dosage: String, duration: String }],
+    advice: { type: String, required: true }, // the doctor's notes for the patient
+  },
+  { _id: false },
+);
+
 /** A booked visit. "pending" means not paid yet, "confirmed" means paid. */
 const appointmentSchema = new mongoose.Schema(
   {
@@ -190,6 +198,7 @@ const appointmentSchema = new mongoose.Schema(
     symptoms: { type: String, default: "" },
     status: { type: String, enum: appointmentStatuses, default: "pending" },
     attendance: { type: String, enum: ["waiting", "arrived", "no-show"], default: "waiting" },
+    prescription: prescriptionSchema, // written when the visit is completed
   },
   { versionKey: false, autoIndex: false, autoCreate: false, timestamps: true },
 );
@@ -691,7 +700,7 @@ app.post("/api/appointments", requireRole("patient"), async (req, res) => {
   });
 });
 
-const patientFields = "doctor startsAt endsAt mode fee status reason symptoms createdAt";
+const patientFields = "doctor startsAt endsAt mode fee status reason symptoms prescription createdAt";
 const doctorCard = { path: "doctor", select: hiddenDoctorFields };
 
 /** The patient's own appointments: coming ones first (soonest on top), then earlier ones (newest on top) */
@@ -742,13 +751,14 @@ app.get("/api/appointments/doctor", requireRole("operator"), requireDoctor, asyn
     .lean();
 
   const data = visits.map((visit) => {
-    const { _id, patient, patientName, startsAt, mode, status, attendance, reason, symptoms } = visit;
+    const { _id, patient, patientName, startsAt, mode, status, attendance, reason } = visit;
     const shared = { _id, startsAt, mode, status, attendance, reason };
     if (!isPaid(visit)) return { ...shared, patient: { name: patientName }, symptoms: "", history: [] };
 
     return {
       ...shared,
-      symptoms,
+      symptoms: visit.symptoms,
+      prescription: visit.prescription,
       patient: {
         name: patientName,
         age: ageFrom(patient?.dateOfBirth),
@@ -758,7 +768,11 @@ app.get("/api/appointments/doctor", requireRole("operator"), requireDoctor, asyn
       },
       history: earlier
         .filter((old) => old.patient.equals(patient?._id) && old.startsAt < startsAt)
-        .map((old) => ({ date: old.startsAt, doctorName: old.doctorName, summary: old.reason })),
+        .map(({ startsAt: date, doctorName, reason: oldReason, prescription }) => ({
+          date,
+          doctorName,
+          summary: [oldReason, prescription?.advice].filter(Boolean).join(". "),
+        })),
     };
   });
   sendResponse(res, { message: "Your patients", data });
@@ -793,6 +807,40 @@ app.patch("/api/appointments/:id", requireRole("operator"), requireDoctor, async
     data: { _id: updated._id, status: updated.status, attendance: updated.attendance },
   });
 });
+
+const shortText = z.string().trim().min(1).max(120);
+const prescriptionBodySchema = z.object({
+  medicines: z
+    .array(z.object({ name: shortText, dosage: shortText, duration: shortText }))
+    .max(20)
+    .default([]),
+  advice: z.string().trim().min(5, "Write a short note for the patient.").max(1000),
+});
+
+/** The doctor writes the prescription and notes, which completes the visit */
+app.post(
+  "/api/appointments/:id/prescription",
+  requireRole("operator"),
+  requireDoctor,
+  async (req, res) => {
+    const prescription = prescriptionBodySchema.parse(req.body);
+    const own = { _id: req.params.id, doctor: req.doctor._id };
+
+    const updated = await Appointment.findOneAndUpdate(
+      { ...own, status: "in-progress" },
+      { prescription, status: "completed" },
+      { returnDocument: "after" },
+    ).lean();
+    if (!updated) {
+      if (!(await Appointment.exists(own))) throw new ApiError(404, "Appointment not found");
+      throw new ApiError(409, "Start the visit before you write the prescription.");
+    }
+    sendResponse(res, {
+      message: "Visit completed",
+      data: { _id: updated._id, status: updated.status, prescription: updated.prescription },
+    });
+  },
+);
 
 /** One of the patient's own appointments */
 app.get("/api/appointments/:id", requireRole("patient"), async (req, res) => {
