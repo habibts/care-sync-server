@@ -1314,6 +1314,50 @@ app.get(
   },
 );
 
+/** The whole platform in numbers, for the admin dashboard */
+app.get("/api/admin/overview", async (_req, res) => {
+  const [year, month] = new Date()
+    .toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" })
+    .split("-")
+    .map(Number);
+  // The first day of the month, five months ago, to the last day of this month
+  const sixMonths = {
+    $gte: new Date(Date.UTC(year, month - 6, 1) - minutes(6 * 60)),
+    $lt: new Date(Date.UTC(year, month, 1) - minutes(6 * 60)),
+  };
+  const recent = { $match: { status: { $in: paidStatuses }, startsAt: sixMonths } };
+
+  const [users, waitingDoctors, activeAppointments, [paid], months, topSpecialties] = await Promise.all([
+    User.countDocuments(),
+    Doctor.countDocuments({ status: "pending" }),
+    Appointment.countDocuments({ status: { $in: ["pending", "confirmed", "in-progress"] } }),
+    Payment.aggregate([
+      { $match: { status: "paid" } },
+      { $group: { _id: null, revenue: { $sum: "$amount" } } },
+    ]),
+    Appointment.aggregate([recent, ...groupByMonth]),
+    Appointment.aggregate([
+      recent,
+      { $group: { _id: "$department", count: { $sum: 1 } } },
+      { $sort: { count: -1, _id: 1 } },
+      { $limit: 6 },
+      { $project: { _id: 0, label: "$_id", count: 1 } },
+    ]),
+  ]);
+
+  sendResponse(res, {
+    message: "Platform overview",
+    data: {
+      totalRevenue: paid?.revenue ?? 0,
+      totalUsers: users,
+      activeAppointments,
+      waitingDoctors,
+      months: lastSixMonths(months),
+      topSpecialties,
+    },
+  });
+});
+
 // ---------- Departments and clinics ----------
 
 /** Every department, with its number of doctors, lowest fee and cities */
