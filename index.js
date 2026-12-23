@@ -1570,6 +1570,10 @@ app.put("/api/doctor-profile", requireAuth, requireRole("operator"), async (req,
     const errors = [{ field: "department", message: "Choose a department from the list." }];
     throw new ApiError(400, "Please check the information you sent.", errors);
   }
+  if (current?.status !== "active" && !(await Document.exists({ owner: user._id, kind: "license" }))) {
+    const errors = [{ field: "license", message: "Add your medical license, so an admin can check it." }];
+    throw new ApiError(400, "Please check the information you sent.", errors);
+  }
   const image = values.image ?? current?.image ?? user.image;
   if (!image) {
     const errors = [{ field: "image", message: "Add a photo, so patients can recognize you." }];
@@ -1613,9 +1617,12 @@ app.get("/api/admin/applications", async (_req, res) => {
     .populate({ path: "user", select: "email phone" })
     .lean();
   const licenses = await Document.find({ kind: "license", owner: { $in: doctors.map(({ user }) => user?._id) } })
-    .select("owner")
+    .select("owner name type")
     .lean();
-  const licenseOf = (user) => licenses.find(({ owner }) => user && owner.equals(user._id));
+  const licenseOf = (user) => {
+    const license = licenses.find(({ owner }) => user && owner.equals(user._id));
+    return license ? { name: license.name, type: license.type, url: documentUrl(license) } : null;
+  };
   sendResponse(res, {
     message: "Applications",
     data: doctors.map((doctor) => ({
@@ -1631,32 +1638,40 @@ app.get("/api/admin/applications", async (_req, res) => {
       clinicName: doctor.clinic.name,
       city: doctor.city,
       licenseNumber: doctor.licenseNumber ?? null,
-      licenseUrl: licenseOf(doctor.user) ? documentUrl(licenseOf(doctor.user)) : null,
+      license: licenseOf(doctor.user),
       submittedAt: doctor.submittedAt ?? null,
     })),
   });
 });
 
+// "submittedAt" says which version the admin has read, in case the doctor changes it meanwhile
+const submittedAt = z.coerce.date().optional();
 const decisionSchema = z.discriminatedUnion("decision", [
-  z.object({ decision: z.literal("approve") }),
+  z.object({ decision: z.literal("approve"), submittedAt }),
   z.object({
     decision: z.literal("reject"),
+    submittedAt,
     reason: z.string().trim().min(10, "Tell the doctor what to fix.").max(500),
   }),
 ]);
 
 /** Approves or rejects an application. An approved doctor is listed right away, with the badge. */
 app.patch("/api/admin/applications/:id", async (req, res) => {
-  const { decision, reason } = decisionSchema.parse(req.body);
+  const { decision, reason, submittedAt: version } = decisionSchema.parse(req.body);
   const change =
     decision === "approve"
       ? { status: "active", isVerifiedBadge: true }
       : { status: "rejected", rejectReason: reason };
 
-  const doctor = await Doctor.findOneAndUpdate({ _id: req.params.id, status: "pending" }, change, {
-    returnDocument: "after",
-  }).lean();
-  if (!doctor) throw new ApiError(404, "This application isn't waiting any more.");
+  const waiting = { _id: req.params.id, status: "pending" };
+  const filter = { ...waiting, ...(version && { submittedAt: version }) };
+  const doctor = await Doctor.findOneAndUpdate(filter, change, { returnDocument: "after" }).lean();
+  if (!doctor) {
+    if (await Doctor.exists(waiting)) {
+      throw new ApiError(409, "The doctor has just changed this application. Please read it again.");
+    }
+    throw new ApiError(404, "This application isn't waiting any more.");
+  }
   sendResponse(res, {
     message: decision === "approve" ? "Doctor approved" : "Application rejected",
     data: { _id: doctor._id, status: doctor.status },
@@ -1691,11 +1706,15 @@ const managedDoctorSchema = z
 /** Turns the verified badge on or off, suspends a doctor or brings them back */
 app.patch("/api/admin/doctors/:id", async (req, res) => {
   const change = managedDoctorSchema.parse(req.body);
-  const doctor = await Doctor.findOneAndUpdate(
-    { _id: req.params.id, status: { $in: ["active", "suspended"] } },
-    change,
-    { returnDocument: "after" },
-  ).lean();
+  const listed = { _id: req.params.id, status: { $in: ["active", "suspended"] } };
+  if (change.status === "active") {
+    // Without a doctor account, nobody could look after the bookings
+    const found = await Doctor.findOne(listed).select("user").populate({ path: "user", select: "role" }).lean();
+    if (found?.user && found.user.role !== "operator") {
+      throw new ApiError(409, "This person no longer has a doctor account. Change their role first.");
+    }
+  }
+  const doctor = await Doctor.findOneAndUpdate(listed, change, { returnDocument: "after" }).lean();
   if (!doctor) throw new ApiError(404, "Doctor not found");
 
   const { _id, isVerifiedBadge, status } = doctor;
@@ -1721,12 +1740,26 @@ async function findAdminPage(model, filter, { page, limit }) {
       .limit(limit)
       .lean(),
   ]);
-  return { rows, meta: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) } };
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+  // The list has become shorter, so show its last page instead of nothing
+  if (page > totalPages) return findAdminPage(model, filter, { page: totalPages, limit });
+  return { rows, meta: { page, limit, total, totalPages } };
 }
 
 /** Matches the search text in any of these fields */
 const searchIn = (text, ...fields) =>
   text ? { $or: fields.map((field) => ({ [field]: containsText(text) })) } : {};
+
+/** Like searchIn, and also finds a booking number like "CS-9BF9C51E", the end of the appointment's id */
+function searchBookings(text, idField, ...fields) {
+  const filter = searchIn(text, ...fields);
+  const [, number] = text?.match(/^(?:CS-)?([0-9a-f]{8})$/i) ?? [];
+  if (number) {
+    const end = { $substrBytes: [{ $toString: `$${idField}` }, 16, 8] };
+    filter.$or.push({ $expr: { $eq: [end, number.toLowerCase()] } });
+  }
+  return filter;
+}
 
 app.get("/api/admin/users", async (req, res) => {
   const { role, search, ...paging } = adminListSchema
@@ -1767,7 +1800,7 @@ app.get("/api/admin/appointments", async (req, res) => {
   const { status, search, ...paging } = adminListSchema
     .extend({ status: z.enum(["active", ...appointmentStatuses]).optional() })
     .parse(withoutEmpty(req.query));
-  const filter = searchIn(search, "patientName", "doctorName");
+  const filter = searchBookings(search, "_id", "patientName", "doctorName");
   if (status) filter.status = status === "active" ? { $in: ["pending", "confirmed", "in-progress"] } : status;
 
   const { rows, meta } = await findAdminPage(Appointment, filter, paging);
@@ -1791,9 +1824,19 @@ app.get("/api/admin/payments", async (req, res) => {
   const { status, search, ...paging } = adminListSchema
     .extend({ status: z.enum(["paid", "unpaid"]).optional() })
     .parse(withoutEmpty(req.query));
-  const filter = { ...(status && { status }), ...searchIn(search, "patientName", "doctorName", "transactionId") };
+  const filter = {
+    ...(status && { status }),
+    ...searchBookings(search, "appointment", "patientName", "doctorName", "transactionId"),
+  };
 
-  const { rows, meta } = await findAdminPage(Payment, filter, paging);
+  const [{ rows, meta }, [paid]] = await Promise.all([
+    findAdminPage(Payment, filter, paging),
+    // Counts every page of this list, not only the one on the screen
+    Payment.aggregate([
+      { $match: { $and: [filter, { status: "paid" }] } },
+      { $group: { _id: null, received: { $sum: "$amount" } } },
+    ]),
+  ]);
   sendResponse(res, {
     message: "Payments",
     data: rows.map((payment) => ({
@@ -1808,7 +1851,7 @@ app.get("/api/admin/payments", async (req, res) => {
       transactionId: payment.transactionId,
       paidAt: payment.paidAt,
     })),
-    meta,
+    meta: { ...meta, received: paid?.received ?? 0 },
   });
 });
 
@@ -2033,6 +2076,13 @@ app.delete("/api/users/me/photo", requireAuth, async (req, res) => {
 
 const documentUrl = ({ _id }) => `/api/documents/${_id}`;
 
+/** The license the doctor has sent, or null */
+app.get("/api/doctor-profile/license", requireAuth, requireRole("operator"), async (req, res) => {
+  const license = await Document.findOne({ owner: req.user.id, kind: "license" }).select("name type").lean();
+  const data = license && { name: license.name, type: license.type, url: documentUrl(license) };
+  sendResponse(res, { message: "Your license", data });
+});
+
 /** The doctor's medical license, for the admin who checks the application */
 app.put("/api/doctor-profile/license", requireAuth, requireRole("operator"), readDocument, async (req, res) => {
   const owner = req.user.id;
@@ -2045,6 +2095,8 @@ app.put("/api/doctor-profile/license", requireAuth, requireRole("operator"), rea
   })
     .select("name")
     .lean();
+  // An admin who is reading the application has to look at the new file first
+  await Doctor.updateOne({ user: owner, status: "pending" }, { submittedAt: new Date() });
   sendResponse(res, { message: "License saved", data: { name: license.name, url: documentUrl(license) } });
 });
 
