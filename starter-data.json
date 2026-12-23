@@ -11,6 +11,7 @@
       "email": "doctor@caresync.com",
       "password": "Doctor@1234",
       "role": "operator",
+      "doctor": "65d000000000000000000001",
       "image": "https://randomuser.me/api/portraits/women/44.jpg"
     },
     {

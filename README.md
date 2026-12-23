@@ -100,7 +100,7 @@ The checks are `requireAuth` and `requireRole` in `index.js`.
 | GET | `/api/clinics` | Everyone | Clinics where the doctors work |
 | GET | `/api/users/me` | Logged in | The person's own account |
 | | `/api/appointments/*` | Logged in | Routes come in the booking step |
-| | `/api/slots/*` | Doctor (`operator`) | Routes come in the slot step |
+| GET | `/api/slots` | Doctor | The doctor's own slots |
 | | `/api/admin/*` | Admin | Routes come in the admin step |
 
 ### Filters for `/api/doctors`

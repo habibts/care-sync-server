@@ -5,7 +5,8 @@ export default defineConfig([
   js.configs.recommended,
   {
     languageOptions: { globals: { console: "readonly", process: "readonly", URL: "readonly" } },
-    // Names that start with _ are there on purpose, e.g. (_req, res)
-    rules: { "no-unused-vars": ["error", { argsIgnorePattern: "^_" }] },
+    // Names that start with _ are there on purpose, e.g. (_req, res). So is taking a field out
+    // of an object, e.g. { password, ...person }
+    rules: { "no-unused-vars": ["error", { argsIgnorePattern: "^_", ignoreRestSiblings: true }] },
   },
 ]);

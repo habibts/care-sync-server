@@ -96,6 +96,7 @@ const visitModes = ["in-person", "online"];
 
 const doctorSchema = new mongoose.Schema(
   {
+    user: { type: mongoose.Schema.Types.ObjectId, ref: "User" }, // the account this doctor logs in with
     name: { type: String, required: true },
     image: { type: String, required: true },
     specialization: { type: String, required: true },
@@ -124,8 +125,13 @@ const doctorSchema = new mongoose.Schema(
 // These keep the common filters fast when there are many doctors
 doctorSchema.index({ status: 1, "department.slug": 1, consultationFee: 1 });
 doctorSchema.index({ status: 1, city: 1 });
+// One account can have only one doctor profile. "sparse" leaves out doctors without an account.
+doctorSchema.index({ user: 1 }, { unique: true, sparse: true });
 
 const Doctor = mongoose.model("Doctor", doctorSchema);
+
+// Fields of a doctor that visitors never get to see
+const hiddenDoctorFields = { user: 0, status: 0 };
 
 /** A time a doctor has opened for booking */
 const slotSchema = new mongoose.Schema(
@@ -252,10 +258,20 @@ function requireRole(...allowed) {
   };
 }
 
+/** 403 unless the logged-in doctor has an approved profile. After this, routes can use req.doctor. */
+async function requireDoctor(req, _res, next) {
+  const doctor = await Doctor.findOne({ user: req.user.id }).lean();
+  if (!doctor) throw new ApiError(403, "Your doctor profile isn't set up yet.");
+  if (doctor.status === "pending") throw new ApiError(403, "Your doctor profile is waiting for approval.");
+  if (doctor.status === "suspended") throw new ApiError(403, "Your doctor profile is suspended.");
+  req.doctor = doctor;
+  next();
+}
+
 // Private areas. The check stands before every route in the area, so a new route
 // can't be left open by mistake. Keep these lines above the routes.
 app.use("/api/appointments", requireAuth);
-app.use("/api/slots", requireAuth, requireRole("operator"));
+app.use("/api/slots", requireAuth, requireRole("operator"), requireDoctor);
 app.use("/api/admin", requireAuth, requireRole("admin"));
 
 // ==================== 5. API routes ====================
@@ -374,7 +390,7 @@ app.get("/api/doctors", async (req, res) => {
       { $limit: limit },
       ...(sort === "available" ? [] : addNextAvailable()),
       // The long texts are only needed on the doctor's own page
-      { $project: { hasOpenTime: 0, status: 0, bio: 0, languages: 0, expertise: 0 } },
+      { $project: { ...hiddenDoctorFields, hasOpenTime: 0, bio: 0, languages: 0, expertise: 0 } },
     ]);
 
   // Both questions go to the database at the same time, which halves the waiting
@@ -395,12 +411,14 @@ app.get("/api/doctors", async (req, res) => {
 app.get("/api/doctors/:id", async (req, res) => {
   const { id } = req.params;
   const [doctor, slot] = await Promise.all([
-    Doctor.findOne({ _id: id, status: "active" }).select("-status").lean(),
+    Doctor.findOne({ _id: id, status: "active" }).select(hiddenDoctorFields).lean(),
     Slot.findOne({ doctor: id, ...isOpen() }).sort({ startsAt: 1 }).lean(),
   ]);
   if (!doctor) throw new ApiError(404, "Doctor not found");
   sendResponse(res, { message: "Doctor", data: { ...doctor, nextAvailable: slot?.startsAt ?? null } });
 });
+
+const slotFields = "startsAt endsAt fee mode isBooked";
 
 /** A doctor's coming slots. Booked ones are included, so visitors see them as taken. */
 app.get("/api/doctors/:id/slots", async (req, res) => {
@@ -408,13 +426,24 @@ app.get("/api/doctors/:id/slots", async (req, res) => {
   const [doctor, slots] = await Promise.all([
     Doctor.exists({ _id: id, status: "active" }),
     Slot.find({ doctor: id, startsAt: { $gt: new Date() } })
-      .select("startsAt endsAt fee mode isBooked")
+      .select(slotFields)
       .sort({ startsAt: 1 })
       .limit(300)
       .lean(),
   ]);
   if (!doctor) throw new ApiError(404, "Doctor not found");
   sendResponse(res, { message: "Slots", data: slots });
+});
+
+// ---------- Slots (the doctor's own) ----------
+
+/** The logged-in doctor's slots that aren't over yet */
+app.get("/api/slots", async (req, res) => {
+  const slots = await Slot.find({ doctor: req.doctor._id, endsAt: { $gt: new Date() } })
+    .select(slotFields)
+    .sort({ startsAt: 1 })
+    .lean();
+  sendResponse(res, { message: "Your slots", data: slots });
 });
 
 // ---------- Departments and clinics ----------
@@ -556,7 +585,7 @@ if (process.argv.includes("--seed")) {
     })),
   );
   const doctors = await Doctor.bulkWrite(
-    starter.doctors.map(({ _id, opensIn: _opensIn, ...doctor }) => ({
+    starter.doctors.map(({ _id, opensIn, ...doctor }) => ({
       updateOne: {
         filter: { _id },
         update: { $setOnInsert: { ...doctor, status: "active" } },
@@ -607,7 +636,7 @@ if (process.argv.includes("--seed")) {
   };
 
   let newAccounts = 0;
-  for (const { password, ...person } of starter.accounts) {
+  for (const { password, doctor, ...person } of starter.accounts) {
     if (await User.exists({ email: person.email })) continue;
     const hash = await hashPassword(password);
     const dates = { createdAt: new Date(), updatedAt: new Date() };
@@ -630,6 +659,13 @@ if (process.argv.includes("--seed")) {
       );
     });
     newAccounts += 1;
+  }
+
+  // The test doctor gets one of the starter profiles, unless it already belongs to someone
+  for (const { email, doctor } of starter.accounts.filter((account) => account.doctor)) {
+    const user = await User.findOne({ email }).lean();
+    if (await Doctor.exists({ user: user._id })) continue;
+    await Doctor.updateOne({ _id: doctor, user: { $exists: false } }, { user: user._id });
   }
 
   console.log(
