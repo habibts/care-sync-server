@@ -29,7 +29,7 @@ You need Node.js 22.18 or newer.
 |---|---|
 | `npm run dev` | Starts `index.js` with nodemon, which restarts it when a file changes |
 | `npm start` | Runs the server without nodemon, for the hosting site |
-| `npm run seed` | Adds the starter departments and doctors from `starter-data.json`, with slots for 14 days. Run it again later to add slots for new days and renew the next open times. Nothing else is changed |
+| `npm run seed` | Adds the starter departments and doctors from `starter-data.json`, with slots for 14 days. Run it again later to add slots for new days. Nothing else is changed |
 | `npm run lint` | Checks the code style |
 
 ## Code
@@ -85,6 +85,7 @@ The checks are `requireAuth` and `requireRole` in `index.js`.
 | GET | `/api/health` | Everyone | Shows whether the server and database are working |
 | GET | `/api/doctors` | Everyone | Doctors, with search, filters, sorting and pages |
 | GET | `/api/doctors/:id` | Everyone | One doctor's full profile |
+| GET | `/api/doctors/:id/slots` | Everyone | The doctor's coming slots, open and booked |
 | GET | `/api/departments` | Everyone | Departments with their number of doctors, lowest fee and cities |
 | GET | `/api/clinics` | Everyone | Clinics where the doctors work |
 | GET | `/api/users/me` | Logged in | The person's own account |
@@ -98,7 +99,7 @@ Use any of them together. A doctor must match all of them.
 
 | Name | Example | What it does |
 |---|---|---|
-| `search` | `heart` | Finds text in the name, specialization, clinic or department |
+| `search` | `heart` | Finds text in the name, specialization, clinic, department or treated conditions |
 | `department` | `cardiology` | Department slug |
 | `city` | `Dhaka` | Capital letters don't matter |
 | `mode` | `online` | `online` or `in-person` |

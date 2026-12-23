@@ -111,7 +111,6 @@ const doctorSchema = new mongoose.Schema(
     reviewCount: { type: Number, default: 0, min: 0 },
     isVerifiedBadge: { type: Boolean, default: false },
     modes: [{ type: String, enum: visitModes }],
-    nextAvailable: Date, // the earliest open time
     bio: String,
     languages: [String],
     expertise: [String],
@@ -187,11 +186,8 @@ function withoutEmpty(query) {
   return Object.fromEntries(Object.entries(query).filter(([, value]) => value !== ""));
 }
 
-/** An open time in the past can't be booked any more, so visitors get null instead */
-function hidePastTime(doctor) {
-  const isOpen = doctor.nextAvailable > new Date();
-  return { ...doctor, nextAvailable: isOpen ? doctor.nextAvailable : null };
-}
+/** Finds the slots a visitor can still book: not taken, and not in the past */
+const isOpen = () => ({ isBooked: false, startsAt: { $gt: new Date() } });
 
 // ==================== 4. Middleware ====================
 
@@ -321,6 +317,21 @@ const doctorQuerySchema = z
     message: "The highest fee must not be below the lowest fee",
   });
 
+/** Adds "nextAvailable" to each doctor: the start of their first open slot, or null */
+const addNextAvailable = () => [
+  {
+    $lookup: {
+      from: Slot.collection.name,
+      localField: "_id",
+      foreignField: "doctor",
+      pipeline: [{ $match: isOpen() }, { $sort: { startsAt: 1 } }, { $limit: 1 }],
+      as: "openSlots",
+    },
+  },
+  { $set: { nextAvailable: { $ifNull: [{ $first: "$openSlots.startsAt" }, null] } } },
+  { $unset: "openSlots" },
+];
+
 /**
  * Search, filter, sort and pages, all in one request:
  *   /api/doctors?department=cardiology&city=Dhaka&minFee=500&maxFee=1500&sort=rating&page=2
@@ -344,20 +355,25 @@ app.get("/api/doctors", async (req, res) => {
       { specialization: text },
       { "clinic.name": text },
       { "department.name": text },
+      { expertise: text }, // the conditions the doctor treats, e.g. "Migraine"
     ];
   }
 
-  const { limit } = query;
+  const { sort, limit } = query;
   const findPage = (page) =>
-    Doctor.aggregate()
-      .match(filter)
-      .addFields({ hasOpenTime: { $gt: ["$nextAvailable", new Date()] } })
-      .sort(doctorSorts[query.sort])
-      .skip((page - 1) * limit)
-      .limit(limit)
+    Doctor.aggregate([
+      { $match: filter },
+      // Only this sorting needs the open times of every doctor. The others need just one page.
+      ...(sort === "available"
+        ? [...addNextAvailable(), { $set: { hasOpenTime: { $ne: ["$nextAvailable", null] } } }]
+        : []),
+      { $sort: doctorSorts[sort] },
+      { $skip: (page - 1) * limit },
+      { $limit: limit },
+      ...(sort === "available" ? [] : addNextAvailable()),
       // The long texts are only needed on the doctor's own page
-      .project({ hasOpenTime: 0, status: 0, bio: 0, languages: 0, expertise: 0 })
-      .exec();
+      { $project: { hasOpenTime: 0, status: 0, bio: 0, languages: 0, expertise: 0 } },
+    ]);
 
   // Both questions go to the database at the same time, which halves the waiting
   const [total, found] = await Promise.all([Doctor.countDocuments(filter), findPage(query.page)]);
@@ -368,16 +384,35 @@ app.get("/api/doctors", async (req, res) => {
 
   sendResponse(res, {
     message: total === 0 ? "No doctors match these filters" : "Doctors",
-    data: doctors.map(hidePastTime),
+    data: doctors,
     meta: { page, limit, total, totalPages },
   });
 });
 
 /** One doctor's full profile */
 app.get("/api/doctors/:id", async (req, res) => {
-  const doctor = await Doctor.findOne({ _id: req.params.id, status: "active" }).select("-status").lean();
+  const { id } = req.params;
+  const [doctor, slot] = await Promise.all([
+    Doctor.findOne({ _id: id, status: "active" }).select("-status").lean(),
+    Slot.findOne({ doctor: id, ...isOpen() }).sort({ startsAt: 1 }).lean(),
+  ]);
   if (!doctor) throw new ApiError(404, "Doctor not found");
-  sendResponse(res, { message: "Doctor", data: hidePastTime(doctor) });
+  sendResponse(res, { message: "Doctor", data: { ...doctor, nextAvailable: slot?.startsAt ?? null } });
+});
+
+/** A doctor's coming slots. Booked ones are included, so visitors see them as taken. */
+app.get("/api/doctors/:id/slots", async (req, res) => {
+  const { id } = req.params;
+  const [doctor, slots] = await Promise.all([
+    Doctor.exists({ _id: id, status: "active" }),
+    Slot.find({ doctor: id, startsAt: { $gt: new Date() } })
+      .select("startsAt endsAt fee mode isBooked")
+      .sort({ startsAt: 1 })
+      .limit(300)
+      .lean(),
+  ]);
+  if (!doctor) throw new ApiError(404, "Doctor not found");
+  sendResponse(res, { message: "Slots", data: slots });
 });
 
 // ---------- Departments and clinics ----------
@@ -497,7 +532,7 @@ try {
 }
 
 // "npm run seed" fills an empty database with starter departments, doctors and slots, then stops.
-// It never changes what is already there, except the next open time of the starter doctors.
+// It never changes what is already there.
 // Run it again later to add slots for the days that have come since.
 if (process.argv.includes("--seed")) {
   if (!MONGODB_URI) {
@@ -518,13 +553,10 @@ if (process.argv.includes("--seed")) {
     })),
   );
   const doctors = await Doctor.bulkWrite(
-    starter.doctors.map(({ _id, opensIn, ...doctor }) => ({
+    starter.doctors.map(({ _id, opensIn: _opensIn, ...doctor }) => ({
       updateOne: {
         filter: { _id },
-        update: {
-          $setOnInsert: { ...doctor, status: "active" },
-          $set: { nextAvailable: toDate(opensIn) },
-        },
+        update: { $setOnInsert: { ...doctor, status: "active" } },
         upsert: true,
       },
     })),
