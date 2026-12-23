@@ -34,6 +34,8 @@ You need Node.js 22.18 or newer.
 | `MONGODB_URI` | In production | MongoDB Atlas connection string |
 | `STRIPE_SECRET_KEY` | For payments | Stripe secret key in test mode, starts with `sk_test_` |
 | `STRIPE_WEBHOOK_SECRET` | No | Lets Stripe report payments itself, starts with `whsec_` |
+| `GEMINI_API_KEY` | For the assistant | Key from Google AI Studio |
+| `GEMINI_MODEL` | No | Gemini model, `gemini-3.8-flash` if empty |
 
 ## Commands
 
@@ -115,6 +117,7 @@ The checks are `requireAuth` and `requireRole` in `index.js`.
 | GET | `/api/payments/:id` | Patient | One of their own payments, for the receipt |
 | POST | `/api/reviews` | Patient | Reviews a completed visit: `appointmentId`, `rating`, `comment` |
 | GET | `/api/doctors/:id/reviews` | Everyone | The doctor's newest reviews |
+| POST | `/api/ai/chat` | Everyone | The assistant's answer to a `message`, with a department and doctors |
 | GET | `/api/analytics/operator` | Doctor | Total revenue, visits per month and average rating |
 | GET | `/api/doctor-profile` | Doctor | The doctor's own profile and its status |
 | PUT | `/api/doctor-profile` | Doctor | Sends the application, or edits an approved profile |
