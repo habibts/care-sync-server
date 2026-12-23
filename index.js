@@ -72,6 +72,12 @@ const User = mongoose.model(
       email: { type: String, required: true },
       image: String,
       role: { type: String, enum: roles, required: true },
+      // Filled in on the profile page
+      phone: String,
+      dateOfBirth: String, // "YYYY-MM-DD"
+      gender: { type: String, enum: ["female", "male", "other"] },
+      city: String,
+      bio: String,
     },
     // Better Auth manages this collection and its indexes, so Mongoose shouldn't set it up
     { collection: "user", versionKey: false, autoIndex: false, autoCreate: false },
@@ -183,6 +189,7 @@ const appointmentSchema = new mongoose.Schema(
     reason: { type: String, default: "" },
     symptoms: { type: String, default: "" },
     status: { type: String, enum: appointmentStatuses, default: "pending" },
+    attendance: { type: String, enum: ["waiting", "arrived", "no-show"], default: "waiting" },
   },
   { versionKey: false, autoIndex: false, autoCreate: false, timestamps: true },
 );
@@ -196,6 +203,7 @@ appointmentSchema.index(
   },
 );
 appointmentSchema.index({ patient: 1, startsAt: -1 });
+appointmentSchema.index({ doctor: 1, status: 1, startsAt: 1 });
 
 const Appointment = mongoose.model("Appointment", appointmentSchema);
 
@@ -698,6 +706,91 @@ app.get("/api/appointments/me", requireRole("patient"), async (req, res) => {
   sendResponse(res, {
     message: "Your appointments",
     data: [...all.filter(isComing).reverse(), ...all.filter((visit) => !isComing(visit))],
+  });
+});
+
+/** Full years since a "YYYY-MM-DD" birthday, or null if we don't know it */
+function ageFrom(dateOfBirth) {
+  if (!dateOfBirth) return null;
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" });
+  const hadBirthday = today.slice(5) >= dateOfBirth.slice(5);
+  return Number(today.slice(0, 4)) - Number(dateOfBirth.slice(0, 4)) - (hadBirthday ? 0 : 1);
+}
+
+/** The doctor's patients: everyone from today on, and earlier visits that aren't finished yet */
+app.get("/api/appointments/doctor", requireRole("operator"), requireDoctor, async (req, res) => {
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" });
+  const visits = await Appointment.find({
+    doctor: req.doctor._id,
+    $or: [
+      { startsAt: { $gte: new Date(`${today}T00:00:00+06:00`) }, status: { $ne: "cancelled" } },
+      { status: "confirmed", attendance: { $ne: "no-show" } },
+      { status: "in-progress" },
+    ],
+  })
+    .sort({ startsAt: 1 })
+    .populate({ path: "patient", select: "phone dateOfBirth gender bio" })
+    .lean();
+
+  // Health details are only for doctors the patient has paid to see
+  const isPaid = ({ status }) => status !== "pending";
+  const earlier = await Appointment.find({
+    patient: { $in: visits.filter(isPaid).map((visit) => visit.patient?._id) },
+    status: "completed",
+  })
+    .sort({ startsAt: -1 })
+    .lean();
+
+  const data = visits.map((visit) => {
+    const { _id, patient, patientName, startsAt, mode, status, attendance, reason, symptoms } = visit;
+    const shared = { _id, startsAt, mode, status, attendance, reason };
+    if (!isPaid(visit)) return { ...shared, patient: { name: patientName }, symptoms: "", history: [] };
+
+    return {
+      ...shared,
+      symptoms,
+      patient: {
+        name: patientName,
+        age: ageFrom(patient?.dateOfBirth),
+        gender: patient?.gender ?? null,
+        phone: patient?.phone ?? null,
+        healthNotes: patient?.bio ?? null,
+      },
+      history: earlier
+        .filter((old) => old.patient.equals(patient?._id) && old.startsAt < startsAt)
+        .map((old) => ({ date: old.startsAt, doctorName: old.doctorName, summary: old.reason })),
+    };
+  });
+  sendResponse(res, { message: "Your patients", data });
+});
+
+const visitUpdateSchema = z
+  .object({
+    attendance: z.enum(["waiting", "arrived", "no-show"]).optional(),
+    status: z.literal("in-progress").optional(),
+  })
+  .refine(({ attendance, status }) => attendance || status, "Send the attendance or the status.");
+
+/** The doctor marks the attendance, or starts the visit once the patient has arrived */
+app.patch("/api/appointments/:id", requireRole("operator"), requireDoctor, async (req, res) => {
+  const { attendance, status } = visitUpdateSchema.parse(req.body);
+  const own = { _id: req.params.id, doctor: req.doctor._id };
+
+  const visit = await Appointment.findOne(own).lean();
+  if (!visit) throw new ApiError(404, "Appointment not found");
+  if (status && (attendance ?? visit.attendance) !== "arrived") {
+    throw new ApiError(409, "Mark the patient as arrived first.");
+  }
+
+  const updated = await Appointment.findOneAndUpdate(
+    { ...own, status: "confirmed" },
+    { ...(attendance && { attendance }), ...(status && { status }) },
+    { returnDocument: "after" },
+  ).lean();
+  if (!updated) throw new ApiError(409, "Only a confirmed appointment can be changed like this.");
+  sendResponse(res, {
+    message: "Appointment updated",
+    data: { _id: updated._id, status: updated.status, attendance: updated.attendance },
   });
 });
 

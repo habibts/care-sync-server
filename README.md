@@ -103,6 +103,8 @@ The checks are `requireAuth` and `requireRole` in `index.js`.
 | GET | `/api/appointments/me` | Patient | The patient's own appointments |
 | GET | `/api/appointments/:id` | Patient | One of their own appointments |
 | PATCH | `/api/appointments/:id/cancel` | Patient | Cancels a pending appointment and opens the slot again |
+| GET | `/api/appointments/doctor` | Doctor | The doctor's patients, from today on |
+| PATCH | `/api/appointments/:id` | Doctor | Marks the attendance, or starts the visit |
 | GET | `/api/slots` | Doctor | The doctor's own slots |
 | POST | `/api/slots` | Doctor | Adds a slot: `startsAt`, `endsAt`, `fee`, `mode`. Overlapping times are refused |
 | PATCH | `/api/slots/:id` | Doctor | Changes a slot that isn't booked |
