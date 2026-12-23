@@ -123,6 +123,8 @@ The checks are `requireAuth` and `requireRole` in `index.js`.
 | GET | `/api/payments/:id` | Patient | One of their own payments, for the receipt |
 | POST | `/api/reviews` | Patient | Reviews a completed visit: `appointmentId`, `rating`, `comment` |
 | GET | `/api/doctors/:id/reviews` | Everyone | The doctor's newest reviews |
+| GET | `/api/reviews/featured` | Everyone | The newest good reviews, for the homepage |
+| GET | `/api/analytics/public` | Everyone | Completed visits, verified doctors, clinics and satisfaction |
 | POST | `/api/ai/chat` | Everyone | The assistant's answer to a `message`, with a department and doctors |
 | POST | `/api/contact` | Everyone | Sends a message or opens a support ticket |
 | GET | `/api/analytics/operator` | Doctor | Total revenue, visits per month and average rating |

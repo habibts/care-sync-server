@@ -1345,7 +1345,51 @@ app.get("/api/doctors/:id/reviews", async (req, res) => {
   });
 });
 
+/** The newest good reviews of any doctor, for the homepage */
+app.get("/api/reviews/featured", async (_req, res) => {
+  const reviews = await Review.find({ rating: { $gte: 4 } })
+    .sort({ createdAt: -1 })
+    .limit(12)
+    .populate({ path: "doctor", select: "name department status" })
+    .lean();
+  sendResponse(res, {
+    message: "Featured reviews",
+    data: reviews
+      .filter(({ doctor }) => doctor?.status === "active")
+      .slice(0, 6)
+      .map(({ _id, patientName, rating, comment, doctor }) => ({
+        _id,
+        patientName: shortName(patientName),
+        rating,
+        comment,
+        doctorId: doctor._id,
+        doctorName: doctor.name,
+        department: doctor.department.name,
+      })),
+  });
+});
+
 // ---------- Analytics ----------
+
+/** The platform's real numbers, for the homepage. "satisfaction" is the share of 4 and 5 star reviews. */
+app.get("/api/analytics/public", async (_req, res) => {
+  const [consultations, verifiedDoctors, clinics, reviews, goodReviews] = await Promise.all([
+    Appointment.countDocuments({ status: "completed" }),
+    Doctor.countDocuments({ status: "active", isVerifiedBadge: true }),
+    Doctor.distinct("clinic.name", { status: "active" }),
+    Review.countDocuments(),
+    Review.countDocuments({ rating: { $gte: 4 } }),
+  ]);
+  sendResponse(res, {
+    message: "CareSync in numbers",
+    data: {
+      consultations,
+      verifiedDoctors,
+      clinics: clinics.length,
+      satisfaction: reviews > 0 ? Math.round((goodReviews / reviews) * 1000) / 10 : null,
+    },
+  });
+});
 
 // Visits that have been paid for. Pending and cancelled ones earn nothing.
 const paidStatuses = ["confirmed", "in-progress", "completed"];
