@@ -96,6 +96,7 @@ const visitModes = ["in-person", "online"];
 
 const doctorSchema = new mongoose.Schema(
   {
+    slotChanges: Number, // goes up with every new or edited slot, see saveSlot()
     user: { type: mongoose.Schema.Types.ObjectId, ref: "User" }, // the account this doctor logs in with
     name: { type: String, required: true },
     image: { type: String, required: true },
@@ -131,7 +132,7 @@ doctorSchema.index({ user: 1 }, { unique: true, sparse: true });
 const Doctor = mongoose.model("Doctor", doctorSchema);
 
 // Fields of a doctor that visitors never get to see
-const hiddenDoctorFields = { user: 0, status: 0 };
+const hiddenDoctorFields = { user: 0, status: 0, slotChanges: 0 };
 
 /** A time a doctor has opened for booking */
 const slotSchema = new mongoose.Schema(
@@ -187,6 +188,11 @@ function sendResponse(res, { status = 200, message, data, meta }) {
  */
 function containsText(text) {
   return new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+}
+
+/** The time in Bangladesh, e.g. "4:30 PM" */
+function formatTime(date) {
+  return date.toLocaleTimeString("en-US", { timeZone: "Asia/Dhaka", hour: "numeric", minute: "2-digit" });
 }
 
 /** Leaves out filters with nothing in them, like the city in ?city=&page=2 */
@@ -444,6 +450,76 @@ app.get("/api/slots", async (req, res) => {
     .sort({ startsAt: 1 })
     .lean();
   sendResponse(res, { message: "Your slots", data: slots });
+});
+
+const minutes = (count) => count * 60 * 1000;
+
+// A date and time with its time zone, e.g. "2026-12-24T16:00:00+06:00"
+const dateTime = z.iso.datetime({ offset: true }).transform((text) => new Date(text));
+
+const slotBodySchema = z
+  .object({
+    startsAt: dateTime,
+    endsAt: dateTime,
+    fee: z.number().int().min(100).max(20_000),
+    mode: z.enum(visitModes),
+  })
+  .superRefine(({ startsAt, endsAt }, check) => {
+    const problem = (path, message) => check.addIssue({ code: "custom", path: [path], message });
+    const length = endsAt - startsAt;
+
+    if (startsAt <= new Date()) problem("startsAt", "This time has already passed.");
+    if (startsAt > Date.now() + minutes(365 * 24 * 60)) problem("startsAt", "Choose a date within a year.");
+    if (length <= 0) problem("endsAt", "The end must be after the start.");
+    else if (length < minutes(10) || length > minutes(120)) {
+      problem("endsAt", "A slot can be 10 to 120 minutes long.");
+    }
+  });
+
+/**
+ * Runs save(session) only if the time is still free for this doctor, otherwise answers 409.
+ * Two requests at the same moment can't both pass: each first writes to the doctor, and
+ * MongoDB makes the second one wait and look again.
+ */
+async function saveSlot(doctor, { startsAt, endsAt, mode }, save, slotId) {
+  await mongoose.connection.transaction(async (session) => {
+    await Doctor.updateOne(
+      { _id: doctor._id },
+      { $inc: { slotChanges: 1 }, $addToSet: { modes: mode } }, // so the "online" filter finds them
+      { session },
+    );
+    const clash = await Slot.findOne({
+      doctor: doctor._id,
+      _id: { $ne: slotId },
+      startsAt: { $lt: endsAt },
+      endsAt: { $gt: startsAt },
+    }).session(session);
+    if (clash) {
+      const time = `${formatTime(clash.startsAt)} to ${formatTime(clash.endsAt)}`;
+      throw new ApiError(409, `This overlaps your ${time} slot.`);
+    }
+    await save(session);
+  });
+}
+
+/** Adds a slot. The doctor and clinic come from the login, never from the form. */
+app.post("/api/slots", async (req, res) => {
+  const { doctor } = req;
+  const values = slotBodySchema.parse(req.body);
+  const slot = new Slot({
+    ...values,
+    doctor: doctor._id,
+    doctorName: doctor.name,
+    clinicName: doctor.clinic.name,
+  });
+  await saveSlot(doctor, values, (session) => slot.save({ session }));
+
+  const { _id, startsAt, endsAt, fee, mode, isBooked } = slot;
+  sendResponse(res, {
+    status: 201,
+    message: "Slot added",
+    data: { _id, startsAt, endsAt, fee, mode, isBooked },
+  });
 });
 
 // ---------- Departments and clinics ----------
