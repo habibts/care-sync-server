@@ -522,6 +522,36 @@ app.post("/api/slots", async (req, res) => {
   });
 });
 
+/** The logged-in doctor's own slot. Another doctor's slot is "not found", like one that never existed. */
+async function findOwnSlot(req) {
+  const slot = await Slot.findOne({ _id: req.params.id, doctor: req.doctor._id }).select(slotFields).lean();
+  if (!slot) throw new ApiError(404, "Slot not found");
+  return slot;
+}
+
+/** Changes a slot nobody has booked yet. Fields that aren't sent stay the same. */
+app.patch("/api/slots/:id", async (req, res) => {
+  const slot = await findOwnSlot(req);
+  const booked = new ApiError(409, "A patient has booked this slot, so it can't be changed.");
+  if (slot.isBooked) throw booked;
+
+  const values = slotBodySchema.parse({
+    startsAt: slot.startsAt.toISOString(),
+    endsAt: slot.endsAt.toISOString(),
+    fee: slot.fee,
+    mode: slot.mode,
+    ...req.body,
+  });
+  const save = async (session) => {
+    // Checked again here, because someone may have booked it in the meantime
+    const result = await Slot.updateOne({ _id: slot._id, isBooked: false }, values, { session });
+    if (result.matchedCount === 0) throw booked;
+  };
+  await saveSlot(req.doctor, values, save, slot._id);
+
+  sendResponse(res, { message: "Slot updated", data: { ...slot, ...values } });
+});
+
 // ---------- Departments and clinics ----------
 
 /** Every department, with its number of doctors, lowest fee and cities */
