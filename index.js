@@ -1229,6 +1229,91 @@ app.get("/api/doctors/:id/reviews", async (req, res) => {
   });
 });
 
+// ---------- Analytics ----------
+
+// Visits that have been paid for. Pending and cancelled ones earn nothing.
+const paidStatuses = ["confirmed", "in-progress", "completed"];
+
+/** Paid visits and revenue for each month, counted in Bangladesh time */
+const groupByMonth = [
+  {
+    $group: {
+      _id: { $dateToString: { date: "$startsAt", format: "%Y-%m", timezone: "Asia/Dhaka" } },
+      appointments: { $sum: 1 },
+      revenue: { $sum: "$fee" },
+    },
+  },
+  { $project: { _id: 0, month: "$_id", appointments: 1, revenue: 1 } },
+];
+
+/** The last six months, oldest first. Months without visits get zeros, so a chart has no gaps. */
+function lastSixMonths(rows) {
+  const [year, month] = new Date()
+    .toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" })
+    .split("-")
+    .map(Number);
+
+  return Array.from({ length: 6 }, (_, index) => {
+    const date = new Date(Date.UTC(year, month - 6 + index, 1));
+    const row = rows.find((found) => found.month === date.toISOString().slice(0, 7));
+    return {
+      month: date.toLocaleDateString("en-US", { month: "short", timeZone: "UTC" }),
+      appointments: row?.appointments ?? 0,
+      revenue: row?.revenue ?? 0,
+    };
+  });
+}
+
+/** Challenge 1: the doctor's revenue, visits per month and average rating */
+app.get(
+  "/api/analytics/operator",
+  requireAuth,
+  requireRole("operator"),
+  requireDoctor,
+  async (req, res) => {
+    const doctor = req.doctor._id;
+    const [[totals], months, [ratings]] = await Promise.all([
+      Appointment.aggregate([
+        { $match: { doctor, status: { $in: paidStatuses } } },
+        { $group: { _id: "$doctor", appointments: { $sum: 1 }, revenue: { $sum: "$fee" } } },
+        { $project: { _id: 0, appointments: 1, revenue: 1 } },
+      ]),
+      Appointment.aggregate([{ $match: { doctor, status: { $in: paidStatuses } } }, ...groupByMonth]),
+      Review.aggregate([
+        { $match: { doctor } },
+        {
+          $group: {
+            _id: "$doctor",
+            average: { $avg: "$rating" },
+            count: { $sum: 1 },
+            all: { $push: "$rating" },
+          },
+        },
+        { $project: { _id: 0, average: { $round: ["$average", 1] }, count: 1, all: 1 } },
+      ]),
+    ]);
+
+    sendResponse(res, {
+      message: "Your numbers",
+      data: {
+        totalRevenue: totals?.revenue ?? 0,
+        totalAppointments: totals?.appointments ?? 0,
+        months: lastSixMonths(months),
+        // Only reviews written on CareSync. The profile numbers also include earlier ones.
+        ratings: {
+          average: ratings?.average ?? null,
+          count: ratings?.count ?? 0,
+          stars: [5, 4, 3, 2, 1].map((stars) => ({
+            stars,
+            count: ratings?.all.filter((rating) => rating === stars).length ?? 0,
+          })),
+        },
+        profile: { avgRating: req.doctor.avgRating, reviewCount: req.doctor.reviewCount },
+      },
+    });
+  },
+);
+
 // ---------- Departments and clinics ----------
 
 /** Every department, with its number of doctors, lowest fee and cities */
