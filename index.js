@@ -222,6 +222,7 @@ const appointmentSchema = new mongoose.Schema(
     status: { type: String, enum: appointmentStatuses, default: "pending" },
     payBefore: Date, // an unpaid visit gives its slot back after this
     attendance: { type: String, enum: ["waiting", "arrived", "no-show"], default: "waiting" },
+    videoLink: String, // for online visits, added by the doctor
     prescription: prescriptionSchema, // written when the visit is completed
     attachment: { name: String, url: String, _id: false }, // the doctor's notes as a file
     isReviewed: { type: Boolean, default: false },
@@ -902,7 +903,7 @@ app.post("/api/appointments", requireRole("patient"), async (req, res) => {
 });
 
 const patientFields =
-  "doctor startsAt endsAt mode fee status payBefore reason symptoms prescription attachment isReviewed createdAt";
+  "doctor startsAt endsAt mode fee status payBefore reason symptoms videoLink prescription attachment isReviewed createdAt";
 const doctorCard = { path: "doctor", select: hiddenDoctorFields };
 
 /** The patient's own appointments: coming ones first (soonest on top), then earlier ones (newest on top) */
@@ -960,6 +961,7 @@ app.get("/api/appointments/doctor", requireRole("operator"), requireDoctor, asyn
     return {
       ...shared,
       symptoms: visit.symptoms,
+      videoLink: visit.videoLink,
       prescription: visit.prescription,
       attachment: visit.attachment,
       patient: {
@@ -1008,6 +1010,29 @@ app.patch("/api/appointments/:id", requireRole("operator"), requireDoctor, async
   sendResponse(res, {
     message: "Appointment updated",
     data: { _id: updated._id, status: updated.status, attendance: updated.attendance },
+  });
+});
+
+const httpsUrl = z.url({ protocol: /^https$/, error: "Use a full link that starts with https://" }).max(500);
+const videoLinkSchema = z.object({ videoLink: z.string().trim().pipe(z.union([z.literal(""), httpsUrl])) });
+
+/** The doctor adds the call link (Google Meet, Zoom...) to an online visit. An empty one removes it. */
+app.put("/api/appointments/:id/video-link", requireRole("operator"), requireDoctor, async (req, res) => {
+  const { videoLink } = videoLinkSchema.parse(req.body);
+  const own = { _id: req.params.id, doctor: req.doctor._id };
+
+  const updated = await Appointment.findOneAndUpdate(
+    { ...own, mode: "online", status: { $in: ["confirmed", "in-progress"] } },
+    videoLink ? { videoLink } : { $unset: { videoLink: 1 } },
+    { returnDocument: "after" },
+  ).lean();
+  if (!updated) {
+    if (!(await Appointment.exists(own))) throw new ApiError(404, "Appointment not found");
+    throw new ApiError(409, "Only a paid online visit that isn't finished can have a video link.");
+  }
+  sendResponse(res, {
+    message: videoLink ? "Video link saved" : "Video link removed",
+    data: { _id: updated._id, videoLink: updated.videoLink ?? null },
   });
 });
 
@@ -1545,7 +1570,6 @@ app.get("/api/admin/overview", async (_req, res) => {
 
 // ---------- Doctor applications ----------
 
-const httpsUrl = z.url({ protocol: /^https$/, error: "Use a full link that starts with https://" }).max(500);
 const textList = (most) => z.array(z.string().trim().min(1).max(80)).min(1).max(most);
 
 const doctorProfileSchema = z.object({

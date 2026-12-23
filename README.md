@@ -125,12 +125,14 @@ The checks are `requireAuth` and `requireRole` in `index.js`.
 | PATCH | `/api/appointments/:id/cancel` | Patient | Cancels a pending appointment and opens the slot again |
 | GET | `/api/appointments/doctor` | Doctor | The doctor's patients, from today on |
 | PATCH | `/api/appointments/:id` | Doctor | Marks the attendance, or starts the visit |
+| PUT | `/api/appointments/:id/video-link` | Doctor | Adds the call link to a paid online visit. An empty `videoLink` removes it |
 | POST | `/api/appointments/:id/prescription` | Doctor | Saves `medicines` and `advice`, and completes the visit |
 | POST | `/api/payments/checkout` | Patient | Opens the Stripe payment page for an `appointmentId` |
 | POST | `/api/payments/confirm` | Patient | Checks with Stripe if a `sessionId` is paid, and confirms the appointment |
 | POST | `/api/payments/webhook` | Stripe | Stripe reports a finished payment here |
 | GET | `/api/payments/me` | Patient | The patient's own payments |
 | GET | `/api/payments/:id` | Patient | One of their own payments, for the receipt |
+| GET | `/api/payments/:id/receipt` | Patient | The receipt of a paid visit as a PDF file |
 | POST | `/api/reviews` | Patient | Reviews a completed visit: `appointmentId`, `rating`, `comment` |
 | GET | `/api/doctors/:id/reviews` | Everyone | The doctor's newest reviews |
 | GET | `/api/reviews/featured` | Everyone | The newest good reviews, for the homepage |
