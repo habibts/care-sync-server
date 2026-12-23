@@ -6,6 +6,7 @@ import express from "express";
 import helmet from "helmet";
 import { createRemoteJWKSet, errors as joseErrors, jwtVerify } from "jose";
 import mongoose from "mongoose";
+import PDFDocument from "pdfkit";
 import Stripe from "stripe";
 import { z } from "zod";
 
@@ -1291,14 +1292,127 @@ app.get("/api/payments/me", requireAuth, requireRole("patient"), async (req, res
 // A receipt also names the doctor's registration number
 const { licenseNumber: _license, ...hiddenOnReceipt } = hiddenDoctorFields;
 
-/** One of the patient's own payments, for the receipt */
-app.get("/api/payments/:id", requireAuth, requireRole("patient"), async (req, res) => {
+/** One of the patient's own payments, with everything a receipt needs */
+async function findOwnPayment(req) {
   const payment = await Payment.findOne({ _id: req.params.id, patient: req.user.id })
     .select(paymentFields)
     .populate({ ...paidVisit, populate: { path: "doctor", select: hiddenOnReceipt } })
     .lean();
   if (!payment) throw new ApiError(404, "Payment not found");
-  sendResponse(res, { message: "Your payment", data: payment });
+  return payment;
+}
+
+app.get("/api/payments/:id", requireAuth, requireRole("patient"), async (req, res) => {
+  sendResponse(res, { message: "Your payment", data: await findOwnPayment(req) });
+});
+
+// The fonts of the receipt: names can be written in English or Bangla. Each address is written
+// out in full, so hosting sites see that the server needs these files.
+const receiptFonts = {
+  latin: readFileSync(new URL("./node_modules/@fontsource/anek-bangla/files/anek-bangla-latin-400-normal.woff", import.meta.url)),
+  latinBold: readFileSync(new URL("./node_modules/@fontsource/anek-bangla/files/anek-bangla-latin-600-normal.woff", import.meta.url)),
+  bangla: readFileSync(new URL("./node_modules/@fontsource/anek-bangla/files/anek-bangla-bengali-400-normal.woff", import.meta.url)),
+  banglaBold: readFileSync(new URL("./node_modules/@fontsource/anek-bangla/files/anek-bangla-bengali-600-normal.woff", import.meta.url)),
+};
+
+/** Draws the receipt of a paid visit and gives back the PDF file */
+function receiptPdf(payment, patient) {
+  const { appointment, amount } = payment;
+  const { doctor } = appointment;
+  const bookingNumber = `CS-${String(appointment._id).slice(-8).toUpperCase()}`;
+  const inBangladesh = (date, options) => date.toLocaleString("en-GB", { timeZone: "Asia/Dhaka", ...options });
+  const longDate = (date) => inBangladesh(date, { day: "numeric", month: "long", year: "numeric" });
+  const fee = `৳ ${amount.toLocaleString("en-US")}`;
+
+  const MARGIN = 56;
+  const pdf = new PDFDocument({
+    size: "A4",
+    margin: MARGIN,
+    font: receiptFonts.latin,
+    info: { Title: `CareSync receipt ${bookingNumber}`, Author: "CareSync" },
+  });
+  const chunks = [];
+  const file = new Promise((resolve, reject) => {
+    pdf.on("data", (chunk) => chunks.push(chunk));
+    pdf.on("end", () => resolve(Buffer.concat(chunks)));
+    pdf.on("error", reject);
+  });
+  for (const [name, font] of Object.entries(receiptFonts)) pdf.registerFont(name, font);
+
+  const WIDTH = pdf.page.width - 2 * MARGIN;
+  const grey = "#5b6b6b";
+  const ink = "#122424";
+
+  /** Writes text at x, y and returns where the next line can start */
+  const write = (text, x, y, { size = 10.5, bold = false, color = ink, width = WIDTH, right = false } = {}) => {
+    // Bangla letters (and ৳) are in a different font file than the others
+    const parts = text.match(/[\u0964\u0965\u0980-\u09ff\u200c\u200d]+|[^\u0964\u0965\u0980-\u09ff\u200c\u200d]+/g) ?? [" "];
+    const use = (part) =>
+      pdf.font(`${/[\u0964-\u09ff]/.test(part) ? "bangla" : "latin"}${bold ? "Bold" : ""}`).fontSize(size);
+    const length = right ? parts.reduce((sum, part) => sum + use(part).widthOfString(part), 0) : 0;
+
+    pdf.fillColor(color);
+    pdf.x = right ? x + width - length : x;
+    pdf.y = y;
+    parts.forEach((part, index) => {
+      use(part).text(part, { width: right ? undefined : width, continued: index < parts.length - 1 });
+    });
+    return pdf.y;
+  };
+  const line = (y) => pdf.moveTo(MARGIN, y).lineTo(MARGIN + WIDTH, y).lineWidth(0.7).strokeColor("#d5dedd").stroke();
+
+  write("CareSync", MARGIN, MARGIN, { size: 22, bold: true, color: "#0f6b6b" });
+  write("PAID", MARGIN, MARGIN + 6, { size: 13, bold: true, color: "#1d7a46", right: true });
+  let y = write("House 42, Road 11, Banani, Dhaka 1213", MARGIN, MARGIN + 32, { size: 9.5, color: grey });
+  y = write("support@caresync.com.bd", MARGIN, y, { size: 9.5, color: grey });
+  line(y + 12);
+  y = write(`Payment receipt ${bookingNumber}`, MARGIN, y + 28, { size: 16, bold: true }) + 12;
+
+  const facts = [
+    ["Billed to", `${patient.name}, ${patient.email}`],
+    ["Paid on", longDate(payment.paidAt ?? payment.createdAt)],
+    ["Transaction ID", payment.transactionId],
+    ["Payment method", payment.method],
+    ["Doctor", `${doctor.name}, ${doctor.qualifications.join(", ")}`],
+    ["Doctor registration no.", doctor.licenseNumber],
+    ["Appointment", `${longDate(appointment.startsAt)}, ${formatTime(appointment.startsAt)}`],
+    ["Clinic", `${doctor.clinic.name}, ${doctor.city}`],
+  ].filter(([, value]) => value);
+  const half = WIDTH / 2 - 12;
+  for (let index = 0; index < facts.length; index += 2) {
+    const ends = facts.slice(index, index + 2).map(([label, value], side) => {
+      const x = MARGIN + side * (half + 24);
+      return write(value, x, write(label, x, y, { size: 9.5, color: grey, width: half }), { width: half });
+    });
+    y = Math.max(...ends) + 12;
+  }
+
+  line(y + 4);
+  const visit = appointment.mode === "online" ? "online" : "in person";
+  write(fee, MARGIN, y + 18, { right: true });
+  y = write(`${doctor.department.name} consultation (${visit})`, MARGIN, y + 18) + 12;
+  line(y);
+  write(fee, MARGIN, y + 14, { size: 13, bold: true, right: true });
+  y = write("Total paid", MARGIN, y + 14, { size: 13, bold: true });
+  write("Thank you for using CareSync. Times are in Bangladesh time.", MARGIN, y + 28, { size: 9.5, color: grey });
+
+  pdf.end();
+  return file;
+}
+
+/** The receipt as a PDF file to download */
+app.get("/api/payments/:id/receipt", requireAuth, requireRole("patient"), async (req, res) => {
+  const [payment, patient] = await Promise.all([findOwnPayment(req), User.findById(req.user.id).lean()]);
+  if (!patient) throw new ApiError(401, "This account no longer exists.");
+  if (payment.status !== "paid") throw new ApiError(409, "There is a receipt once the visit is paid.");
+
+  const number = String(payment.appointment._id).slice(-8).toUpperCase();
+  res.set({
+    "Content-Type": "application/pdf",
+    "Content-Disposition": `attachment; filename="CareSync-receipt-CS-${number}.pdf"`,
+    "Cache-Control": "private, no-store",
+  });
+  res.send(await receiptPdf(payment, patient));
 });
 
 /** Gives the slots of visits that weren't paid in time back to other patients */
