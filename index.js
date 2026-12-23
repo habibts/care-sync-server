@@ -59,7 +59,7 @@ async function connectDatabase() {
   await mongoose.connect(MONGODB_URI, { serverSelectionTimeoutMS: 10_000 });
   console.log(`MongoDB connected to "${mongoose.connection.name}"`);
 
-  await Promise.all([Doctor, Slot, Appointment, Payment].map((model) => model.createIndexes()));
+  await Promise.all([Doctor, Slot, Appointment, Payment, Review].map((model) => model.createIndexes()));
 
   mongoose.connection.on("disconnected", () => console.warn("MongoDB disconnected"));
   mongoose.connection.on("reconnected", () => console.log("MongoDB reconnected"));
@@ -106,6 +106,7 @@ const visitModes = ["in-person", "online"];
 
 const doctorSchema = new mongoose.Schema(
   {
+    ratingTotal: Number, // all stars added up, so the average stays exact
     slotChanges: Number, // goes up with every new or edited slot, see saveSlot()
     user: { type: mongoose.Schema.Types.ObjectId, ref: "User" }, // the account this doctor logs in with
     name: { type: String, required: true },
@@ -142,7 +143,7 @@ doctorSchema.index({ user: 1 }, { unique: true, sparse: true });
 const Doctor = mongoose.model("Doctor", doctorSchema);
 
 // Fields of a doctor that visitors never get to see
-const hiddenDoctorFields = { user: 0, status: 0, slotChanges: 0 };
+const hiddenDoctorFields = { user: 0, status: 0, slotChanges: 0, ratingTotal: 0 };
 
 /** A time a doctor has opened for booking */
 const slotSchema = new mongoose.Schema(
@@ -204,6 +205,7 @@ const appointmentSchema = new mongoose.Schema(
     payBefore: Date, // an unpaid visit gives its slot back after this
     attendance: { type: String, enum: ["waiting", "arrived", "no-show"], default: "waiting" },
     prescription: prescriptionSchema, // written when the visit is completed
+    isReviewed: { type: Boolean, default: false },
   },
   { versionKey: false, autoIndex: false, autoCreate: false, timestamps: true },
 );
@@ -242,6 +244,24 @@ paymentSchema.index({ appointment: 1 }, { unique: true });
 paymentSchema.index({ patient: 1, createdAt: -1 });
 
 const Payment = mongoose.model("Payment", paymentSchema);
+
+/** What a patient thought of a completed visit */
+const reviewSchema = new mongoose.Schema(
+  {
+    appointment: { type: ObjectId, ref: "Appointment", required: true },
+    doctor: { type: ObjectId, ref: "Doctor", required: true },
+    patient: { type: ObjectId, ref: "User", required: true },
+    patientName: { type: String, required: true },
+    rating: { type: Number, required: true, min: 1, max: 5 },
+    comment: { type: String, required: true },
+    mode: { type: String, enum: visitModes, required: true },
+  },
+  { versionKey: false, autoIndex: false, autoCreate: false, timestamps: true },
+);
+reviewSchema.index({ appointment: 1 }, { unique: true });
+reviewSchema.index({ doctor: 1, createdAt: -1 });
+
+const Review = mongoose.model("Review", reviewSchema);
 
 // ==================== 3. Helpers ====================
 
@@ -751,7 +771,7 @@ app.post("/api/appointments", requireRole("patient"), async (req, res) => {
   });
 });
 
-const patientFields = "doctor startsAt endsAt mode fee status reason symptoms prescription createdAt";
+const patientFields = "doctor startsAt endsAt mode fee status reason symptoms prescription isReviewed createdAt";
 const doctorCard = { path: "doctor", select: hiddenDoctorFields };
 
 /** The patient's own appointments: coming ones first (soonest on top), then earlier ones (newest on top) */
@@ -1129,6 +1149,85 @@ async function cancelUnpaid() {
     }
   }
 }
+
+// ---------- Reviews ----------
+
+const reviewBodySchema = z.object({
+  appointmentId: z.string().regex(/^[0-9a-f]{24}$/i, "Choose an appointment first."),
+  rating: z.number().int().min(1).max(5),
+  comment: z.string().trim().min(10, "Write at least 10 characters.").max(500),
+});
+
+/** A patient reviews a completed visit, once. The doctor's average changes with it. */
+app.post("/api/reviews", requireAuth, requireRole("patient"), async (req, res) => {
+  const { appointmentId, rating, comment } = reviewBodySchema.parse(req.body);
+  const own = { _id: appointmentId, patient: req.user.id };
+
+  const review = await mongoose.connection.transaction(async (session) => {
+    const visit = await Appointment.findOneAndUpdate(
+      { ...own, status: "completed", isReviewed: { $ne: true } },
+      { isReviewed: true },
+      { session },
+    ).lean();
+    if (!visit) return null;
+
+    // What the old average and number of reviews add up to
+    const total = { $ifNull: ["$ratingTotal", { $multiply: ["$avgRating", "$reviewCount"] }] };
+    await Doctor.updateOne(
+      { _id: visit.doctor },
+      [
+        {
+          $set: {
+            ratingTotal: { $add: [total, rating] },
+            reviewCount: { $add: ["$reviewCount", 1] },
+          },
+        },
+        { $set: { avgRating: { $round: [{ $divide: ["$ratingTotal", "$reviewCount"] }, 1] } } },
+      ],
+      { session, updatePipeline: true },
+    );
+    const { doctor, patient, patientName, mode } = visit;
+    const [created] = await Review.create(
+      [{ appointment: visit._id, doctor, patient, patientName, rating, comment, mode }],
+      { session },
+    );
+    return created;
+  });
+
+  if (!review) {
+    const visit = await Appointment.findOne(own).lean();
+    if (!visit) throw new ApiError(404, "Appointment not found");
+    if (visit.isReviewed) throw new ApiError(409, "You have already reviewed this visit.");
+    throw new ApiError(409, "You can review a visit once it's completed.");
+  }
+  sendResponse(res, {
+    status: 201,
+    message: "Thank you for your review",
+    data: { _id: review._id, rating, comment },
+  });
+});
+
+/** "Sadia Islam" becomes "Sadia I.", because it's private who went to which doctor */
+function shortName(name) {
+  const [first, ...rest] = name.trim().split(/\s+/);
+  return rest.length > 0 ? `${first} ${rest.at(-1)[0]}.` : first;
+}
+
+/** A doctor's newest reviews, for visitors */
+app.get("/api/doctors/:id/reviews", async (req, res) => {
+  const reviews = await Review.find({ doctor: req.params.id }).sort({ createdAt: -1 }).limit(20).lean();
+  sendResponse(res, {
+    message: "Reviews",
+    data: reviews.map(({ _id, patientName, rating, comment, mode, createdAt }) => ({
+      _id,
+      patientName: shortName(patientName),
+      rating,
+      comment,
+      mode,
+      date: createdAt,
+    })),
+  });
+});
 
 // ---------- Departments and clinics ----------
 

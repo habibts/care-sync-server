@@ -113,6 +113,8 @@ The checks are `requireAuth` and `requireRole` in `index.js`.
 | POST | `/api/payments/webhook` | Stripe | Stripe reports a finished payment here |
 | GET | `/api/payments/me` | Patient | The patient's own payments |
 | GET | `/api/payments/:id` | Patient | One of their own payments, for the receipt |
+| POST | `/api/reviews` | Patient | Reviews a completed visit: `appointmentId`, `rating`, `comment` |
+| GET | `/api/doctors/:id/reviews` | Everyone | The doctor's newest reviews |
 | GET | `/api/slots` | Doctor | The doctor's own slots |
 | POST | `/api/slots` | Doctor | Adds a slot: `startsAt`, `endsAt`, `fee`, `mode`. Overlapping times are refused |
 | PATCH | `/api/slots/:id` | Doctor | Changes a slot that isn't booked |
