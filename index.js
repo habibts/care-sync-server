@@ -59,7 +59,7 @@ async function connectDatabase() {
   await mongoose.connect(MONGODB_URI, { serverSelectionTimeoutMS: 10_000 });
   console.log(`MongoDB connected to "${mongoose.connection.name}"`);
 
-  await Promise.all([Doctor, Slot, Appointment, Payment, Review].map((model) => model.createIndexes()));
+  await Promise.all([Department, Doctor, Slot, Appointment, Payment, Review].map((model) => model.createIndexes()));
 
   mongoose.connection.on("disconnected", () => console.warn("MongoDB disconnected"));
   mongoose.connection.on("reconnected", () => console.log("MongoDB reconnected"));
@@ -94,7 +94,7 @@ const Department = mongoose.model(
   new mongoose.Schema(
     {
       name: { type: String, required: true },
-      slug: { type: String, required: true },
+      slug: { type: String, required: true, unique: true }, // in the address, e.g. "cardiology"
       description: { type: String, required: true },
       icon: { type: String, required: true }, // Lucide icon name, e.g. "HeartPulse"
       commonConditions: [String],
@@ -1682,6 +1682,58 @@ app.get("/api/departments", async (_req, res) => {
     };
   });
   sendResponse(res, { message: "Departments", data });
+});
+
+const departmentSchema = z.object({
+  name: z.string().trim().min(3).max(60),
+  description: z.string().trim().min(10).max(200),
+  icon: z
+    .string()
+    .regex(/^[A-Z][A-Za-z0-9]{1,40}$/, 'Use a Lucide icon name, like "HeartPulse".')
+    .default("Stethoscope"),
+  commonConditions: textList(8),
+});
+
+app.post("/api/admin/departments", async (req, res) => {
+  const values = departmentSchema.parse(req.body);
+  // "Ear, Nose & Throat" gets the address "ear-nose-throat"
+  const slug = values.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  if (!slug) throw new ApiError(400, "Use English letters in the name.");
+  if (await Department.exists({ slug })) throw new ApiError(409, "This department already exists.");
+
+  const department = await Department.create({ ...values, slug });
+  sendResponse(res, { status: 201, message: "Department added", data: department });
+});
+
+/** Changes a department. Its address stays the same, so old links keep working. */
+app.patch("/api/admin/departments/:id", async (req, res) => {
+  const values = departmentSchema.partial().parse(req.body);
+  if (!req.body?.icon) delete values.icon; // not sent, so it stays as it is
+
+  const department = await mongoose.connection.transaction(async (session) => {
+    const updated = await Department.findOneAndUpdate({ _id: req.params.id }, values, {
+      session,
+      returnDocument: "after",
+    }).lean();
+    // Doctors carry a copy of the name
+    if (updated && values.name) {
+      const { slug, name } = updated;
+      await Doctor.updateMany({ "department.slug": slug }, { "department.name": name }, { session });
+    }
+    return updated;
+  });
+  if (!department) throw new ApiError(404, "Department not found");
+  sendResponse(res, { message: "Department updated", data: department });
+});
+
+app.delete("/api/admin/departments/:id", async (req, res) => {
+  const department = await Department.findById(req.params.id).lean();
+  if (!department) throw new ApiError(404, "Department not found");
+  if (await Doctor.exists({ "department.slug": department.slug })) {
+    throw new ApiError(409, "This department still has doctors, so it can't be removed.");
+  }
+  await Department.deleteOne({ _id: department._id });
+  sendResponse(res, { message: "Department removed", data: { _id: department._id } });
 });
 
 /** The clinics where our doctors work, sorted by city and name */

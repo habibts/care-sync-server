@@ -131,6 +131,9 @@ The checks are `requireAuth` and `requireRole` in `index.js`.
 | PATCH | `/api/admin/users/:id/role` | Admin | Changes someone else's role |
 | GET | `/api/admin/appointments` | Admin | All appointments. Filters: `status` (also `active`), `search`, `page`, `limit` |
 | GET | `/api/admin/payments` | Admin | All payments. Filters: `status`, `search`, `page`, `limit` |
+| POST | `/api/admin/departments` | Admin | Adds a department |
+| PATCH | `/api/admin/departments/:id` | Admin | Changes a department |
+| DELETE | `/api/admin/departments/:id` | Admin | Removes a department without doctors |
 
 ### Filters for `/api/doctors`
 
