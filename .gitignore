@@ -5,3 +5,4 @@ node_modules
 # Real keys and passwords stay on your computer. Only the example file is shared.
 .env*
 !.env.example
+.vercel
