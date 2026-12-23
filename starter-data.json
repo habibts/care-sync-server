@@ -685,5 +685,205 @@
         "time": "16:00"
       }
     }
+  ],
+  "reviews": [
+    {
+      "_id": "65e000000000000000000001",
+      "appointment": "65e100000000000000000001",
+      "patient": "65e200000000000000000001",
+      "doctor": "65d000000000000000000001",
+      "patientName": "Ayesha Siddiqua",
+      "rating": 5,
+      "comment": "My father's chest pain started late at night. We had an online consultation with Dr. Farhana soon after, and the ECG advice and follow-up plan were very clear.",
+      "mode": "online",
+      "daysAgo": 3
+    },
+    {
+      "_id": "65e000000000000000000002",
+      "appointment": "65e100000000000000000002",
+      "patient": "65e200000000000000000002",
+      "doctor": "65d000000000000000000003",
+      "patientName": "Rakib Hasan",
+      "rating": 5,
+      "comment": "Booking a pediatrician used to mean hours of phone calls. Here I picked a 10 AM slot, paid by card, and the confirmation came instantly. No waiting room chaos.",
+      "mode": "in-person",
+      "daysAgo": 5
+    },
+    {
+      "_id": "65e000000000000000000003",
+      "appointment": "65e100000000000000000003",
+      "patient": "65e200000000000000000003",
+      "doctor": "65d000000000000000000006",
+      "patientName": "Shirin Akter",
+      "rating": 4,
+      "comment": "I manage diabetes and thyroid together, so I need regular reviews. The digital prescriptions are saved in my dashboard, which makes pharmacy visits much easier.",
+      "mode": "online",
+      "daysAgo": 6
+    },
+    {
+      "_id": "65e000000000000000000004",
+      "appointment": "65e100000000000000000004",
+      "patient": "65e200000000000000000004",
+      "doctor": "65d000000000000000000004",
+      "patientName": "Tahmid Chowdhury",
+      "rating": 5,
+      "comment": "After a football injury I couldn't put weight on my knee. I found an orthopedic surgeon with transparent fees, and the slot I booked was honored to the minute.",
+      "mode": "in-person",
+      "daysAgo": 8
+    },
+    {
+      "_id": "65e000000000000000000005",
+      "appointment": "65e100000000000000000005",
+      "patient": "65e200000000000000000005",
+      "doctor": "65d000000000000000000005",
+      "patientName": "Nabila Karim",
+      "rating": 5,
+      "comment": "My eczema kept coming back for years. She asked about my soap, my work and my diet before writing anything down, and my skin is calm for the first time.",
+      "mode": "online",
+      "daysAgo": 10
+    },
+    {
+      "_id": "65e000000000000000000006",
+      "appointment": "65e100000000000000000006",
+      "patient": "65e200000000000000000006",
+      "doctor": "65d000000000000000000002",
+      "patientName": "Sohel Rana",
+      "rating": 5,
+      "comment": "He explained what triggers my migraine and gave me a simple diary to fill in. Two months later I have far fewer attacks.",
+      "mode": "in-person",
+      "daysAgo": 12
+    },
+    {
+      "_id": "65e000000000000000000007",
+      "appointment": "65e100000000000000000007",
+      "patient": "65e200000000000000000007",
+      "doctor": "65d000000000000000000001",
+      "patientName": "Mehedi Hasan",
+      "rating": 5,
+      "comment": "Listened carefully, explained the reports in simple words and never rushed the visit.",
+      "mode": "in-person",
+      "daysAgo": 15
+    },
+    {
+      "_id": "65e000000000000000000008",
+      "appointment": "65e100000000000000000008",
+      "patient": "65e200000000000000000008",
+      "doctor": "65d000000000000000000012",
+      "patientName": "Farzana Yasmin",
+      "rating": 5,
+      "comment": "Our whole family sees him. He remembers our history and tells us honestly when a test isn't needed.",
+      "mode": "online",
+      "daysAgo": 17
+    },
+    {
+      "_id": "65e000000000000000000009",
+      "appointment": "65e100000000000000000009",
+      "patient": "65e200000000000000000009",
+      "doctor": "65d000000000000000000009",
+      "patientName": "Jannatul Ferdous",
+      "rating": 5,
+      "comment": "My son is scared of doctors, but he was laughing by the end of the visit. The advice for his asthma was very practical.",
+      "mode": "in-person",
+      "daysAgo": 19
+    },
+    {
+      "_id": "65e000000000000000000010",
+      "appointment": "65e100000000000000000010",
+      "patient": "65e200000000000000000010",
+      "doctor": "65d000000000000000000014",
+      "patientName": "Abdul Mannan",
+      "rating": 5,
+      "comment": "He went through my old reports one by one and changed only what was needed. My blood pressure is steady now.",
+      "mode": "in-person",
+      "daysAgo": 22
+    },
+    {
+      "_id": "65e000000000000000000011",
+      "appointment": "65e100000000000000000011",
+      "patient": "65e200000000000000000011",
+      "doctor": "65d000000000000000000007",
+      "patientName": "Lamia Sultana",
+      "rating": 4,
+      "comment": "Good advice about my palpitations and a clear list of what to avoid. The call started ten minutes late.",
+      "mode": "online",
+      "daysAgo": 24
+    },
+    {
+      "_id": "65e000000000000000000012",
+      "appointment": "65e100000000000000000012",
+      "patient": "65e200000000000000000012",
+      "doctor": "65d000000000000000000002",
+      "patientName": "Anisur Rahman",
+      "rating": 4,
+      "comment": "Clear treatment plan and a helpful follow-up. I would have liked a little more time for questions.",
+      "mode": "online",
+      "daysAgo": 27
+    },
+    {
+      "_id": "65e000000000000000000013",
+      "appointment": "65e100000000000000000013",
+      "patient": "65e200000000000000000013",
+      "doctor": "65d000000000000000000008",
+      "patientName": "Imtiaz Ahmed",
+      "rating": 5,
+      "comment": "I live far from Rajshahi, so the video visit saved me a whole day. The headache plan was easy to follow.",
+      "mode": "online",
+      "daysAgo": 30
+    },
+    {
+      "_id": "65e000000000000000000014",
+      "appointment": "65e100000000000000000014",
+      "patient": "65e200000000000000000014",
+      "doctor": "65d000000000000000000011",
+      "patientName": "Rokeya Begum",
+      "rating": 5,
+      "comment": "My joint pain is much better. She showed me the exercises herself and checked that I was doing them right.",
+      "mode": "in-person",
+      "daysAgo": 33
+    },
+    {
+      "_id": "65e000000000000000000015",
+      "appointment": "65e100000000000000000015",
+      "patient": "65e200000000000000000015",
+      "doctor": "65d000000000000000000013",
+      "patientName": "Kamal Uddin",
+      "rating": 4,
+      "comment": "Careful and polite. The clinic was a little busy, but my booked time was honored.",
+      "mode": "in-person",
+      "daysAgo": 36
+    },
+    {
+      "_id": "65e000000000000000000016",
+      "appointment": "65e100000000000000000016",
+      "patient": "65e200000000000000000016",
+      "doctor": "65d000000000000000000010",
+      "patientName": "Sadman Sakib",
+      "rating": 4,
+      "comment": "The acne treatment worked in about six weeks, just as he said. He also told me which creams were a waste of money.",
+      "mode": "in-person",
+      "daysAgo": 41
+    },
+    {
+      "_id": "65e000000000000000000017",
+      "appointment": "65e100000000000000000017",
+      "patient": "65e200000000000000000017",
+      "doctor": "65d000000000000000000012",
+      "patientName": "Sumaiya Rahman",
+      "rating": 5,
+      "comment": "The visit started on time, and the prescription was in my dashboard right after.",
+      "mode": "in-person",
+      "daysAgo": 45
+    },
+    {
+      "_id": "65e000000000000000000018",
+      "appointment": "65e100000000000000000018",
+      "patient": "65e200000000000000000018",
+      "doctor": "65d000000000000000000005",
+      "patientName": "Tanjina Akter",
+      "rating": 4,
+      "comment": "She found the cause of my rash quickly and the medicine wasn't expensive.",
+      "mode": "in-person",
+      "daysAgo": 52
+    }
   ]
 }

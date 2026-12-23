@@ -1038,7 +1038,10 @@ app.get("/api/appointments/:id", requireRole("patient"), async (req, res) => {
     .populate(doctorCard)
     .lean();
   if (!appointment) throw new ApiError(404, "Appointment not found");
-  sendResponse(res, { message: "Your appointment", data: appointment });
+  const review = appointment.isReviewed
+    ? await Review.findOne({ appointment: appointment._id }).select("-_id rating comment createdAt").lean()
+    : null;
+  sendResponse(res, { message: "Your appointment", data: { ...appointment, review } });
 });
 
 /** Cancels a pending appointment and opens its slot again. Returns null if it isn't pending. */
@@ -2362,8 +2365,8 @@ try {
   process.exit(1);
 }
 
-// "npm run seed" fills an empty database with starter departments, doctors, slots and test
-// accounts, then stops.
+// "npm run seed" fills an empty database with starter departments, doctors, reviews, slots and
+// test accounts, then stops.
 // It never changes what is already there.
 // Run it again later to add slots for the days that have come since.
 if (process.argv.includes("--seed")) {
@@ -2390,6 +2393,17 @@ if (process.argv.includes("--seed")) {
         filter: { _id },
         update: { $setOnInsert: { ...doctor, status: "active" } },
         upsert: true,
+      },
+    })),
+  );
+
+  const reviews = await Review.bulkWrite(
+    starter.reviews.map(({ _id, daysAgo, ...review }) => ({
+      updateOne: {
+        filter: { _id },
+        update: { $setOnInsert: { ...review, createdAt: toDate({ days: -daysAgo, time: "12:00" }) } },
+        upsert: true,
+        timestamps: false, // they have their own date
       },
     })),
   );
@@ -2470,7 +2484,7 @@ if (process.argv.includes("--seed")) {
 
   console.log(
     `Added ${departments.upsertedCount} departments, ${doctors.upsertedCount} doctors, ` +
-      `${newSlots.length} slots and ${newAccounts} accounts.`,
+      `${reviews.upsertedCount} reviews, ${newSlots.length} slots and ${newAccounts} accounts.`,
   );
   await mongoose.disconnect();
   process.exit(0);
