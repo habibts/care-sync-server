@@ -1,4 +1,6 @@
+import { randomBytes, scrypt } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
+import { promisify } from "node:util";
 import cors from "cors";
 import express from "express";
 import helmet from "helmet";
@@ -531,7 +533,8 @@ try {
   process.exit(1);
 }
 
-// "npm run seed" fills an empty database with starter departments, doctors and slots, then stops.
+// "npm run seed" fills an empty database with starter departments, doctors, slots and test
+// accounts, then stops.
 // It never changes what is already there.
 // Run it again later to add slots for the days that have come since.
 if (process.argv.includes("--seed")) {
@@ -594,8 +597,44 @@ if (process.argv.includes("--seed")) {
   });
   await Slot.insertMany(newSlots);
 
+  // Test logins, saved the same way Better Auth saves them: the person in "user", and the
+  // hashed password in "account"
+  const hashPassword = async (password) => {
+    const salt = randomBytes(16).toString("hex");
+    const options = { N: 16384, r: 16, p: 1, maxmem: 64 * 1024 * 1024 };
+    const key = await promisify(scrypt)(password.normalize("NFKC"), salt, 64, options);
+    return `${salt}:${key.toString("hex")}`;
+  };
+
+  let newAccounts = 0;
+  for (const { password, ...person } of starter.accounts) {
+    if (await User.exists({ email: person.email })) continue;
+    const hash = await hashPassword(password);
+    const dates = { createdAt: new Date(), updatedAt: new Date() };
+
+    // Both or neither, so there is never a person without a password
+    await mongoose.connection.transaction(async (session) => {
+      const { db } = mongoose.connection;
+      const { insertedId } = await db
+        .collection("user")
+        .insertOne({ ...person, emailVerified: false, ...dates }, { session });
+      await db.collection("account").insertOne(
+        {
+          accountId: String(insertedId),
+          providerId: "credential",
+          userId: insertedId,
+          password: hash,
+          ...dates,
+        },
+        { session },
+      );
+    });
+    newAccounts += 1;
+  }
+
   console.log(
-    `Added ${departments.upsertedCount} departments, ${doctors.upsertedCount} doctors and ${newSlots.length} slots.`,
+    `Added ${departments.upsertedCount} departments, ${doctors.upsertedCount} doctors, ` +
+      `${newSlots.length} slots and ${newAccounts} accounts.`,
   );
   await mongoose.disconnect();
   process.exit(0);

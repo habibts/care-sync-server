@@ -1,4 +1,26 @@
 {
+  "accounts": [
+    {
+      "name": "Nasrin Chowdhury",
+      "email": "admin@caresync.com",
+      "password": "Admin@1234",
+      "role": "admin"
+    },
+    {
+      "name": "Dr. Farhana Rahman",
+      "email": "doctor@caresync.com",
+      "password": "Doctor@1234",
+      "role": "operator",
+      "image": "https://randomuser.me/api/portraits/women/44.jpg"
+    },
+    {
+      "name": "Sadia Islam",
+      "email": "patient@caresync.com",
+      "password": "Patient@1234",
+      "role": "patient",
+      "image": "https://randomuser.me/api/portraits/women/65.jpg"
+    }
+  ],
   "departments": [
     {
       "_id": "65de00000000000000000001",

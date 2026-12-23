@@ -10,9 +10,19 @@ You need Node.js 22.18 or newer.
 
 1. Install the packages: `npm install`
 2. Copy `.env.example` to `.env` and fill in your values
-3. Add the starter departments, doctors and slots: `npm run seed`
+3. Add the starter departments, doctors, slots and test logins: `npm run seed`
 4. Start the server: `npm run dev`
 5. Open http://localhost:4000/api/health
+
+## Test logins
+
+`npm run seed` adds these accounts. They are for trying the site, so don't use them for real data.
+
+| Role | Email | Password |
+|---|---|---|
+| Admin | `admin@caresync.com` | `Admin@1234` |
+| Doctor | `doctor@caresync.com` | `Doctor@1234` |
+| Patient | `patient@caresync.com` | `Patient@1234` |
 
 ## Settings
 
@@ -29,7 +39,7 @@ You need Node.js 22.18 or newer.
 |---|---|
 | `npm run dev` | Starts `index.js` with nodemon, which restarts it when a file changes |
 | `npm start` | Runs the server without nodemon, for the hosting site |
-| `npm run seed` | Adds the starter departments and doctors from `starter-data.json`, with slots for 14 days. Run it again later to add slots for new days. Nothing else is changed |
+| `npm run seed` | Adds the starter departments and doctors from `starter-data.json`, with slots for 14 days and the test logins. Run it again later to add slots for new days. Nothing else is changed |
 | `npm run lint` | Checks the code style |
 
 ## Code
