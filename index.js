@@ -947,6 +947,7 @@ app.get("/api/appointments/doctor", requireRole("operator"), requireDoctor, asyn
       ...shared,
       symptoms: visit.symptoms,
       prescription: visit.prescription,
+      attachment: visit.attachment,
       patient: {
         name: patientName,
         age: ageFrom(patient?.dateOfBirth),
