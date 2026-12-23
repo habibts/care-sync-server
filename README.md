@@ -103,6 +103,7 @@ The checks are `requireAuth` and `requireRole` in `index.js`.
 | GET | `/api/slots` | Doctor | The doctor's own slots |
 | POST | `/api/slots` | Doctor | Adds a slot: `startsAt`, `endsAt`, `fee`, `mode`. Overlapping times are refused |
 | PATCH | `/api/slots/:id` | Doctor | Changes a slot that isn't booked |
+| DELETE | `/api/slots/:id` | Doctor | Removes a slot that isn't booked |
 | | `/api/admin/*` | Admin | Routes come in the admin step |
 
 ### Filters for `/api/doctors`

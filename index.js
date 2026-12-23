@@ -552,6 +552,17 @@ app.patch("/api/slots/:id", async (req, res) => {
   sendResponse(res, { message: "Slot updated", data: { ...slot, ...values } });
 });
 
+/** Removes a slot nobody has booked yet */
+app.delete("/api/slots/:id", async (req, res) => {
+  const slot = await findOwnSlot(req);
+  // Only deletes it if it's still free at this moment
+  const { deletedCount } = await Slot.deleteOne({ _id: slot._id, isBooked: false });
+  if (deletedCount === 0) {
+    throw new ApiError(409, "A patient has booked this slot, so it can't be removed.");
+  }
+  sendResponse(res, { message: "Slot removed", data: { _id: slot._id } });
+});
+
 // ---------- Departments and clinics ----------
 
 /** Every department, with its number of doctors, lowest fee and cities */
