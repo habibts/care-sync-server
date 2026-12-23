@@ -55,7 +55,7 @@ async function connectDatabase() {
   await mongoose.connect(MONGODB_URI, { serverSelectionTimeoutMS: 10_000 });
   console.log(`MongoDB connected to "${mongoose.connection.name}"`);
 
-  await Promise.all([Doctor.createIndexes(), Slot.createIndexes()]);
+  await Promise.all([Doctor, Slot, Appointment].map((model) => model.createIndexes()));
 
   mongoose.connection.on("disconnected", () => console.warn("MongoDB disconnected"));
   mongoose.connection.on("reconnected", () => console.log("MongoDB reconnected"));
@@ -162,6 +162,42 @@ const slotSchema = new mongoose.Schema(
 slotSchema.index({ doctor: 1, startsAt: 1 }, { unique: true });
 
 const Slot = mongoose.model("Slot", slotSchema);
+
+const { ObjectId } = mongoose.Schema.Types;
+const appointmentStatuses = ["pending", "confirmed", "in-progress", "completed", "cancelled"];
+
+/** A booked visit. "pending" means not paid yet, "confirmed" means paid. */
+const appointmentSchema = new mongoose.Schema(
+  {
+    patient: { type: ObjectId, ref: "User", required: true },
+    doctor: { type: ObjectId, ref: "Doctor", required: true },
+    slot: { type: ObjectId, ref: "Slot", required: true },
+    // Copies from the moment of booking, for lists and totals
+    patientName: { type: String, required: true },
+    doctorName: { type: String, required: true },
+    department: { type: String, required: true },
+    startsAt: { type: Date, required: true },
+    endsAt: { type: Date, required: true },
+    mode: { type: String, enum: visitModes, required: true },
+    fee: { type: Number, required: true }, // in BDT
+    reason: { type: String, default: "" },
+    symptoms: { type: String, default: "" },
+    status: { type: String, enum: appointmentStatuses, default: "pending" },
+  },
+  { versionKey: false, autoIndex: false, autoCreate: false, timestamps: true },
+);
+// The last safety net against double-booking: MongoDB itself refuses a second visit for the
+// same doctor and time, unless the first one was cancelled
+appointmentSchema.index(
+  { doctor: 1, startsAt: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { status: { $in: appointmentStatuses.filter((s) => s !== "cancelled") } },
+  },
+);
+appointmentSchema.index({ patient: 1, startsAt: -1 });
+
+const Appointment = mongoose.model("Appointment", appointmentSchema);
 
 // ==================== 3. Helpers ====================
 
@@ -561,6 +597,90 @@ app.delete("/api/slots/:id", async (req, res) => {
     throw new ApiError(409, "A patient has booked this slot, so it can't be removed.");
   }
   sendResponse(res, { message: "Slot removed", data: { _id: slot._id } });
+});
+
+// ---------- Appointments ----------
+
+const bookingSchema = z.object({
+  slotId: z.string().regex(/^[0-9a-f]{24}$/i, "Choose a time first."),
+  startsAt: dateTime, // the time the patient saw, in case the doctor has just changed it
+  reason: z.string().trim().max(200).default(""),
+  symptoms: z.string().trim().max(1000).default(""),
+});
+
+/** Books a slot. It stays "pending" until the patient has paid. */
+app.post("/api/appointments", requireRole("patient"), async (req, res) => {
+  const { slotId, startsAt, reason, symptoms } = bookingSchema.parse(req.body);
+
+  const [patient, slot] = await Promise.all([
+    User.findById(req.user.id).lean(),
+    Slot.findById(slotId).lean(),
+  ]);
+  if (!patient) throw new ApiError(401, "This account no longer exists.");
+  const doctor = slot && (await Doctor.findOne({ _id: slot.doctor, status: "active" }).lean());
+  if (!doctor) throw new ApiError(404, "This time is no longer available.");
+  if (slot.startsAt <= new Date()) throw new ApiError(409, "This time has already passed.");
+  if (slot.startsAt.getTime() !== startsAt.getTime()) {
+    throw new ApiError(409, "The doctor has changed this time. Please choose again.");
+  }
+
+  // All or nothing. If two patients book at the same moment, MongoDB lets one through
+  // and runs this again for the other, who then finds the slot taken.
+  const appointment = await mongoose.connection.transaction(async (session) => {
+    const free = await Slot.findOneAndUpdate(
+      { _id: slot._id, startsAt, isBooked: false },
+      { isBooked: true },
+      { session },
+    ).lean();
+    const sameTime = await Appointment.exists({
+      doctor: doctor._id,
+      startsAt,
+      status: { $ne: "cancelled" },
+    }).session(session);
+    if (!free || sameTime) {
+      throw new ApiError(409, "Another patient has just booked this time. Please choose another one.");
+    }
+
+    const mine = await Appointment.find({
+      patient: patient._id,
+      status: { $in: ["pending", "confirmed", "in-progress"] },
+    }).session(session);
+    if (mine.some((visit) => visit.startsAt < free.endsAt && visit.endsAt > free.startsAt)) {
+      throw new ApiError(409, "You already have an appointment at this time.");
+    }
+    // Otherwise one person could block many times without paying
+    if (mine.filter((visit) => visit.status === "pending").length >= 3) {
+      throw new ApiError(409, "Please pay for or cancel your pending appointments first.");
+    }
+
+    const [created] = await Appointment.create(
+      [
+        {
+          patient: patient._id,
+          doctor: doctor._id,
+          slot: free._id,
+          patientName: patient.name,
+          doctorName: doctor.name,
+          department: doctor.department.name,
+          startsAt: free.startsAt,
+          endsAt: free.endsAt,
+          mode: free.mode,
+          fee: free.fee,
+          reason,
+          symptoms,
+        },
+      ],
+      { session },
+    );
+    return created;
+  });
+
+  const { _id, endsAt, mode, fee, status } = appointment;
+  sendResponse(res, {
+    status: 201,
+    message: "Your time is reserved. Pay to confirm it.",
+    data: { _id, startsAt, endsAt, mode, fee, status, reason, symptoms },
+  });
 });
 
 // ---------- Departments and clinics ----------
