@@ -18,7 +18,7 @@ import { z } from "zod";
 if (existsSync(".env")) process.loadEnvFile(".env");
 
 const { MONGODB_URI, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET } = process.env;
-const { GEMINI_API_KEY } = process.env;
+const { GEMINI_API_KEY, IMGBB_API_KEY } = process.env;
 const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.8-flash";
 const PORT = Number(process.env.PORT || 4000);
 const isProduction = process.env.NODE_ENV === "production";
@@ -61,7 +61,7 @@ async function connectDatabase() {
   await mongoose.connect(MONGODB_URI, { serverSelectionTimeoutMS: 10_000 });
   console.log(`MongoDB connected to "${mongoose.connection.name}"`);
 
-  await Promise.all([Department, Doctor, Slot, Appointment, Payment, Review].map((model) => model.createIndexes()));
+  await Promise.all([Department, Doctor, Slot, Appointment, Payment, Review, Document].map((model) => model.createIndexes()));
 
   mongoose.connection.on("disconnected", () => console.warn("MongoDB disconnected"));
   mongoose.connection.on("reconnected", () => console.log("MongoDB reconnected"));
@@ -220,6 +220,7 @@ const appointmentSchema = new mongoose.Schema(
     payBefore: Date, // an unpaid visit gives its slot back after this
     attendance: { type: String, enum: ["waiting", "arrived", "no-show"], default: "waiting" },
     prescription: prescriptionSchema, // written when the visit is completed
+    attachment: { name: String, url: String, _id: false }, // the doctor's notes as a file
     isReviewed: { type: Boolean, default: false },
   },
   { versionKey: false, autoIndex: false, autoCreate: false, timestamps: true },
@@ -259,6 +260,31 @@ paymentSchema.index({ appointment: 1 }, { unique: true });
 paymentSchema.index({ patient: 1, createdAt: -1 });
 
 const Payment = mongoose.model("Payment", paymentSchema);
+
+/** Medical licenses and visit notes. They are private, so they never go to a public image site. */
+const documentSchema = new mongoose.Schema(
+  {
+    kind: { type: String, enum: ["license", "visit"], required: true },
+    // Who may open it. Admins can also open licenses.
+    owner: { type: ObjectId, ref: "User", required: true },
+    patient: { type: ObjectId, ref: "User" },
+    appointment: { type: ObjectId, ref: "Appointment" },
+    name: { type: String, required: true },
+    type: { type: String, required: true },
+    data: { type: Buffer, required: true },
+  },
+  { versionKey: false, autoIndex: false, autoCreate: false, timestamps: true },
+);
+documentSchema.index(
+  { owner: 1 },
+  { unique: true, partialFilterExpression: { kind: "license" }, name: "one_license" },
+);
+documentSchema.index(
+  { appointment: 1 },
+  { unique: true, partialFilterExpression: { kind: "visit" }, name: "one_file_per_visit" },
+);
+
+const Document = mongoose.model("Document", documentSchema);
 
 /** What a patient thought of a completed visit */
 const reviewSchema = new mongoose.Schema(
@@ -843,7 +869,7 @@ app.post("/api/appointments", requireRole("patient"), async (req, res) => {
   });
 });
 
-const patientFields = "doctor startsAt endsAt mode fee status reason symptoms prescription isReviewed createdAt";
+const patientFields = "doctor startsAt endsAt mode fee status reason symptoms prescription attachment isReviewed createdAt";
 const doctorCard = { path: "doctor", select: hiddenDoctorFields };
 
 /** The patient's own appointments: coming ones first (soonest on top), then earlier ones (newest on top) */
@@ -1516,6 +1542,10 @@ app.get("/api/admin/applications", async (_req, res) => {
     .sort({ submittedAt: -1 })
     .populate({ path: "user", select: "email phone" })
     .lean();
+  const licenses = await Document.find({ kind: "license", owner: { $in: doctors.map(({ user }) => user?._id) } })
+    .select("owner")
+    .lean();
+  const licenseOf = (user) => licenses.find(({ owner }) => user && owner.equals(user._id));
   sendResponse(res, {
     message: "Applications",
     data: doctors.map((doctor) => ({
@@ -1531,6 +1561,7 @@ app.get("/api/admin/applications", async (_req, res) => {
       clinicName: doctor.clinic.name,
       city: doctor.city,
       licenseNumber: doctor.licenseNumber ?? null,
+      licenseUrl: licenseOf(doctor.user) ? documentUrl(licenseOf(doctor.user)) : null,
       submittedAt: doctor.submittedAt ?? null,
     })),
   });
@@ -1855,6 +1886,132 @@ app.post("/api/ai/chat", limitRequests(15, 5), async (req, res) => {
       }),
     },
   });
+});
+
+// ---------- Photos and documents ----------
+
+// The first bytes show what a file really is. Its name and type can be wrong or faked.
+const fileStarts = {
+  "application/pdf": (file) => file.subarray(0, 5).toString("latin1") === "%PDF-",
+  "image/jpeg": (file) => file.subarray(0, 3).toString("hex") === "ffd8ff",
+  "image/png": (file) => file.subarray(0, 8).toString("hex") === "89504e470d0a1a0a",
+  "image/webp": (file) =>
+    file.subarray(0, 4).toString("latin1") === "RIFF" && file.subarray(8, 12).toString("latin1") === "WEBP",
+};
+
+/**
+ * Reads one file from the request: its bytes are the body, "Content-Type" is its type,
+ * and "X-File-Name" its name (encoded). After this, routes can use req.file: { type, name, data }
+ */
+function readFile(types, maxMb, hint) {
+  return [
+    express.raw({ type: types, limit: `${maxMb}mb` }),
+    (req, _res, next) => {
+      const type = req.headers["content-type"]?.split(";")[0].trim().toLowerCase();
+      if (!types.includes(type)) throw new ApiError(415, hint);
+      if (!Buffer.isBuffer(req.body) || !fileStarts[type](req.body)) {
+        throw new ApiError(400, "This file can't be opened. Try another one.");
+      }
+      let name = "";
+      try {
+        name = decodeURIComponent(req.headers["x-file-name"] ?? "");
+      } catch {
+        // A name we can't read gets the standard one below
+      }
+      name = name.replace(/[\p{Cc}/\\]/gu, "").trim().slice(0, 120) || "Document";
+      req.file = { type, name, data: req.body };
+      next();
+    },
+  ];
+}
+const readPhoto = readFile(["image/jpeg", "image/png", "image/webp"], 2, "Choose a JPG, PNG or WebP image.");
+const readDocument = readFile(["application/pdf", "image/jpeg", "image/png"], 5, "Choose a PDF, JPG or PNG file.");
+
+/** Stores a photo on ImgBB and returns its address. Our key stays on the server. */
+async function uploadPhoto({ data }) {
+  if (!IMGBB_API_KEY) throw new ApiError(503, "Photo upload isn't set up yet.");
+  try {
+    const form = new FormData();
+    form.append("image", data.toString("base64"));
+    const response = await fetch(`https://api.imgbb.com/1/upload?key=${encodeURIComponent(IMGBB_API_KEY)}`, {
+      method: "POST",
+      body: form,
+      signal: AbortSignal.timeout(20_000),
+    });
+    const { data: photo } = await response.json();
+    return httpsUrl.parse(photo?.url);
+  } catch (error) {
+    console.error("ImgBB:", error.name); // not the message, which can hold the key
+    throw new ApiError(502, "The photo couldn't be saved. Please try again.");
+  }
+}
+
+/** Changes the person's photo, and the one on a doctor's public profile */
+app.put("/api/users/me/photo", requireAuth, readPhoto, async (req, res) => {
+  const image = await uploadPhoto(req.file);
+  const user = await User.findByIdAndUpdate(req.user.id, { image }).lean();
+  if (!user) throw new ApiError(401, "This account no longer exists.");
+  await Doctor.updateOne({ user: user._id }, { image });
+  sendResponse(res, { message: "Photo saved", data: { image } });
+});
+
+/** Removes the person's photo. A doctor's public profile keeps its photo, because it needs one. */
+app.delete("/api/users/me/photo", requireAuth, async (req, res) => {
+  await User.updateOne({ _id: req.user.id }, { $unset: { image: 1 } });
+  sendResponse(res, { message: "Photo removed", data: { image: null } });
+});
+
+const documentUrl = ({ _id }) => `/api/documents/${_id}`;
+
+/** The doctor's medical license, for the admin who checks the application */
+app.put("/api/doctor-profile/license", requireAuth, requireRole("operator"), readDocument, async (req, res) => {
+  const owner = req.user.id;
+  if (await Doctor.exists({ user: owner, status: { $in: ["active", "suspended"] } })) {
+    throw new ApiError(409, "Your license has already been checked, so it can't be changed.");
+  }
+  const license = await Document.findOneAndUpdate({ owner, kind: "license" }, req.file, {
+    upsert: true,
+    returnDocument: "after",
+  })
+    .select("name")
+    .lean();
+  sendResponse(res, { message: "License saved", data: { name: license.name, url: documentUrl(license) } });
+});
+
+/** The doctor adds one file with notes to a visit. A new file replaces the old one. */
+app.put("/api/appointments/:id/attachment", requireRole("operator"), requireDoctor, readDocument, async (req, res) => {
+  const own = { _id: req.params.id, doctor: req.doctor._id };
+  const visit = await Appointment.findOne(own).lean();
+  if (!visit) throw new ApiError(404, "Appointment not found");
+  if (!["in-progress", "completed"].includes(visit.status)) {
+    throw new ApiError(409, "Start the visit before you add a file.");
+  }
+
+  const file = await Document.findOneAndUpdate(
+    { appointment: visit._id, kind: "visit" },
+    { ...req.file, owner: req.user.id, patient: visit.patient },
+    { upsert: true, returnDocument: "after" },
+  )
+    .select("name")
+    .lean();
+  const attachment = { name: file.name, url: documentUrl(file) };
+  await Appointment.updateOne(own, { attachment });
+  sendResponse(res, { message: "File saved", data: attachment });
+});
+
+/** Opens a private file, only for the people it belongs to */
+app.get("/api/documents/:id", requireAuth, async (req, res) => {
+  const { id, role } = req.user;
+  const allowed = [{ owner: id }, { patient: id }, ...(role === "admin" ? [{ kind: "license" }] : [])];
+  const file = await Document.findOne({ _id: req.params.id, $or: allowed });
+  if (!file) throw new ApiError(404, "File not found");
+
+  res.set({
+    "Content-Type": file.type,
+    "Content-Disposition": `inline; filename*=UTF-8''${encodeURIComponent(file.name).replace(/['()*]/g, "_")}`,
+    "Cache-Control": "private, no-store",
+  });
+  res.send(file.data);
 });
 
 // ---------- Departments and clinics ----------

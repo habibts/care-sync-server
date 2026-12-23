@@ -36,6 +36,7 @@ You need Node.js 22.18 or newer.
 | `STRIPE_WEBHOOK_SECRET` | No | Lets Stripe report payments itself, starts with `whsec_` |
 | `GEMINI_API_KEY` | For the assistant | Key from Google AI Studio |
 | `GEMINI_MODEL` | No | Gemini model, `gemini-3.8-flash` if empty |
+| `IMGBB_API_KEY` | For photos | Key from api.imgbb.com |
 
 ## Commands
 
@@ -104,6 +105,10 @@ The checks are `requireAuth` and `requireRole` in `index.js`.
 | GET | `/api/clinics` | Everyone | Clinics where the doctors work |
 | GET | `/api/users/me` | Logged in | The person's own account |
 | PATCH | `/api/users/me` | Logged in | Changes their name, phone, date of birth, gender, city and bio |
+| PUT, DELETE | `/api/users/me/photo` | Logged in | Changes or removes their photo (JPG, PNG or WebP, 2 MB) |
+| PUT | `/api/doctor-profile/license` | Doctor | Saves the medical license (PDF, JPG or PNG, 5 MB) |
+| PUT | `/api/appointments/:id/attachment` | Doctor | Adds a file to a visit (PDF, JPG or PNG, 5 MB) |
+| GET | `/api/documents/:id` | Its owner | Opens a license or visit file. Admins can open licenses |
 | POST | `/api/appointments` | Patient | Books a slot: `slotId`, `startsAt`, `reason`, `symptoms`. A taken time answers 409 |
 | GET | `/api/appointments/me` | Patient | The patient's own appointments |
 | GET | `/api/appointments/:id` | Patient | One of their own appointments |
