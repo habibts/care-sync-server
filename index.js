@@ -61,7 +61,7 @@ async function connectDatabase() {
   await mongoose.connect(MONGODB_URI, { serverSelectionTimeoutMS: 10_000 });
   console.log(`MongoDB connected to "${mongoose.connection.name}"`);
 
-  await Promise.all([Department, Doctor, Slot, Appointment, Payment, Review, Document].map((model) => model.createIndexes()));
+  await Promise.all([Department, Doctor, Slot, Appointment, Payment, Review, Document, ContactMessage].map((model) => model.createIndexes()));
 
   mongoose.connection.on("disconnected", () => console.warn("MongoDB disconnected"));
   mongoose.connection.on("reconnected", () => console.log("MongoDB reconnected"));
@@ -285,6 +285,24 @@ documentSchema.index(
 );
 
 const Document = mongoose.model("Document", documentSchema);
+
+/** From the contact page: a general message, or a support ticket */
+const contactSchema = new mongoose.Schema(
+  {
+    type: { type: String, enum: ["message", "ticket"], required: true },
+    status: { type: String, enum: ["open", "closed"], default: "open" },
+    name: { type: String, required: true },
+    email: { type: String, required: true },
+    category: String, // tickets only
+    appointmentId: String,
+    subject: { type: String, required: true },
+    message: { type: String, required: true },
+  },
+  { versionKey: false, autoIndex: false, autoCreate: false, timestamps: true },
+);
+contactSchema.index({ createdAt: -1 });
+
+const ContactMessage = mongoose.model("ContactMessage", contactSchema);
 
 /** What a patient thought of a completed visit */
 const reviewSchema = new mongoose.Schema(
@@ -2012,6 +2030,64 @@ app.get("/api/documents/:id", requireAuth, async (req, res) => {
     "Cache-Control": "private, no-store",
   });
   res.send(file.data);
+});
+
+// ---------- Contact ----------
+
+const contactFields = {
+  name: z.string().trim().min(2, "Enter your name.").max(80),
+  email: z.email("Enter a valid email address.").max(120),
+  subject: z.string().trim().min(3, "Enter a short subject.").max(120),
+  message: z.string().trim().min(20, "Tell us a little more (at least 20 characters).").max(1000),
+};
+const contactBodySchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("message"), ...contactFields }),
+  z.object({
+    type: z.literal("ticket"),
+    ...contactFields,
+    category: z.enum(["booking", "payment", "online-visit", "account", "other"], "Choose a category."),
+    appointmentId: z.string().trim().max(40).optional(),
+  }),
+]);
+
+/** People can quote this short number when they write again */
+const referenceOf = ({ _id }) => `CS-${String(_id).slice(-8).toUpperCase()}`;
+
+app.post("/api/contact", limitRequests(5, 10), async (req, res) => {
+  const saved = await ContactMessage.create(contactBodySchema.parse(req.body));
+  sendResponse(res, {
+    status: 201,
+    message: saved.type === "ticket" ? "Your ticket is open" : "Your message is sent",
+    data: { reference: referenceOf(saved) },
+  });
+});
+
+app.get("/api/admin/messages", async (req, res) => {
+  const { type, status, search, ...paging } = adminListSchema
+    .extend({
+      type: z.enum(["message", "ticket"]).optional(),
+      status: z.enum(["open", "closed"]).optional(),
+    })
+    .parse(withoutEmpty(req.query));
+  const filter = {
+    ...(type && { type }),
+    ...(status && { status }),
+    ...searchIn(search, "name", "email", "subject"),
+  };
+  const { rows, meta } = await findAdminPage(ContactMessage, filter, paging);
+  sendResponse(res, {
+    message: "Messages",
+    data: rows.map((row) => ({ ...row, reference: referenceOf(row) })),
+    meta,
+  });
+});
+
+/** Closes an answered message, or opens it again */
+app.patch("/api/admin/messages/:id", async (req, res) => {
+  const { status } = z.object({ status: z.enum(["open", "closed"]) }).parse(req.body);
+  const found = await ContactMessage.findByIdAndUpdate(req.params.id, { status }).lean();
+  if (!found) throw new ApiError(404, "Message not found");
+  sendResponse(res, { message: "Message updated", data: { _id: found._id, status } });
 });
 
 // ---------- Departments and clinics ----------

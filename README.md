@@ -124,6 +124,7 @@ The checks are `requireAuth` and `requireRole` in `index.js`.
 | POST | `/api/reviews` | Patient | Reviews a completed visit: `appointmentId`, `rating`, `comment` |
 | GET | `/api/doctors/:id/reviews` | Everyone | The doctor's newest reviews |
 | POST | `/api/ai/chat` | Everyone | The assistant's answer to a `message`, with a department and doctors |
+| POST | `/api/contact` | Everyone | Sends a message or opens a support ticket |
 | GET | `/api/analytics/operator` | Doctor | Total revenue, visits per month and average rating |
 | GET | `/api/doctor-profile` | Doctor | The doctor's own profile and its status |
 | PUT | `/api/doctor-profile` | Doctor | Sends the application, or edits an approved profile |
@@ -143,6 +144,8 @@ The checks are `requireAuth` and `requireRole` in `index.js`.
 | POST | `/api/admin/departments` | Admin | Adds a department |
 | PATCH | `/api/admin/departments/:id` | Admin | Changes a department |
 | DELETE | `/api/admin/departments/:id` | Admin | Removes a department without doctors |
+| GET | `/api/admin/messages` | Admin | Messages and tickets. Filters: `type`, `status`, `search`, `page`, `limit` |
+| PATCH | `/api/admin/messages/:id` | Admin | Closes a message or opens it again |
 
 ### Filters for `/api/doctors`
 
