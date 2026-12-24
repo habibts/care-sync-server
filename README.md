@@ -2,6 +2,10 @@
 
 REST API for CareSync, a telehealth and specialist booking platform.
 
+**Live API:** https://care-sync-server-beta.vercel.app/api/health
+
+**Website:** https://care-sync-client-ruddy.vercel.app ([code](https://github.com/habibts/care-sync-client))
+
 Built with Node.js, Express 5, JavaScript, MongoDB (Mongoose) and Zod.
 
 ## Run it on your computer
