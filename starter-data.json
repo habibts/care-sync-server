@@ -115,6 +115,7 @@
         "MD (Cardiology)",
         "FACC"
       ],
+      "licenseNumber": "DEMO-1001",
       "experienceYears": 14,
       "consultationFee": 1500,
       "avgRating": 4.9,
@@ -158,6 +159,7 @@
         "FCPS (Medicine)",
         "MD (Neurology)"
       ],
+      "licenseNumber": "DEMO-1002",
       "experienceYears": 11,
       "consultationFee": 1200,
       "avgRating": 4.8,
@@ -200,6 +202,7 @@
         "MBBS",
         "FCPS (Pediatrics)"
       ],
+      "licenseNumber": "DEMO-1003",
       "experienceYears": 9,
       "consultationFee": 1000,
       "avgRating": 4.9,
@@ -241,6 +244,7 @@
         "MBBS",
         "MS (Orthopedics)"
       ],
+      "licenseNumber": "DEMO-1004",
       "experienceYears": 16,
       "consultationFee": 1800,
       "avgRating": 4.7,
@@ -283,6 +287,7 @@
         "DDV",
         "FCPS (Dermatology)"
       ],
+      "licenseNumber": "DEMO-1005",
       "experienceYears": 8,
       "consultationFee": 1200,
       "avgRating": 4.8,
@@ -325,6 +330,7 @@
         "MBBS",
         "FCPS (Medicine)"
       ],
+      "licenseNumber": "DEMO-1006",
       "experienceYears": 12,
       "consultationFee": 800,
       "avgRating": 4.7,
@@ -367,6 +373,7 @@
         "MBBS",
         "MD (Cardiology)"
       ],
+      "licenseNumber": "DEMO-1007",
       "experienceYears": 8,
       "consultationFee": 1100,
       "avgRating": 4.6,
@@ -409,6 +416,7 @@
         "MBBS",
         "MD (Neurology)"
       ],
+      "licenseNumber": "DEMO-1008",
       "experienceYears": 7,
       "consultationFee": 900,
       "avgRating": 4.5,
@@ -451,6 +459,7 @@
         "DCH",
         "MD (Pediatrics)"
       ],
+      "licenseNumber": "DEMO-1009",
       "experienceYears": 12,
       "consultationFee": 1300,
       "avgRating": 4.8,
@@ -493,6 +502,7 @@
         "MBBS",
         "DDV"
       ],
+      "licenseNumber": "DEMO-1010",
       "experienceYears": 6,
       "consultationFee": 700,
       "avgRating": 4.4,
@@ -534,6 +544,7 @@
         "MBBS",
         "MS (Orthopedics)"
       ],
+      "licenseNumber": "DEMO-1011",
       "experienceYears": 10,
       "consultationFee": 1000,
       "avgRating": 4.6,
@@ -577,6 +588,7 @@
         "CCD",
         "FCGP"
       ],
+      "licenseNumber": "DEMO-1012",
       "experienceYears": 15,
       "consultationFee": 600,
       "avgRating": 4.7,
@@ -619,6 +631,7 @@
         "MBBS",
         "FCPS (Medicine)"
       ],
+      "licenseNumber": "DEMO-1013",
       "experienceYears": 9,
       "consultationFee": 800,
       "avgRating": 4.5,
@@ -661,6 +674,7 @@
         "FCPS (Medicine)",
         "MD (Cardiology)"
       ],
+      "licenseNumber": "DEMO-1014",
       "experienceYears": 18,
       "consultationFee": 2000,
       "avgRating": 4.8,
